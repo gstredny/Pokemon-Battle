@@ -38,6 +38,9 @@ export function markFeatures({ width, height, frames }) {
   let run = 0;
   for (const { pixels } of frames) {
     run++;
+    let top = height, foot = 0;
+    for (let i = 0; i < seen.length; i++) if (pixels[i * 4 + 3] > 127) { const y = i / width | 0; top = Math.min(top, y); foot = Math.max(foot, y); }
+    const chest = top + (foot - top) * 0.55;   // below here a dark dash is a crease, unless it is by a white one (teeth)
     const black = i => pixels[i * 4 + 3] > 127 && Math.max(pixels[i * 4], pixels[i * 4 + 1], pixels[i * 4 + 2]) < 56;
     for (let start = 0; start < seen.length; start++) {
       if (seen[start] === run || !black(start)) continue;
@@ -54,7 +57,7 @@ export function markFeatures({ width, height, frames }) {
         }
       }
       const wide = x1 - x0 + 1, tall = y1 - y0 + 1, full = size / (wide * tall);
-      if (!outline && size <= 30 && (full > 0.7 || (tall <= 2 && wide <= 8) || (white && full > 0.45))) for (let at = 0; at < size; at++) pixels[queue[at] * 4 + 3] = KEPT;
+      if (!outline && size <= 30 && ((white && full > 0.45) || (y0 < chest && (full > 0.7 || (tall <= 2 && wide <= 8))))) for (let at = 0; at < size; at++) pixels[queue[at] * 4 + 3] = KEPT;
     }
   }
 }

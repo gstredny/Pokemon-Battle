@@ -53,7 +53,7 @@ export function glowSprite(color, size, shape = 'dot') {
 export function discard(obj) {
   obj.parent?.remove(obj);
   obj.traverse(o => {
-    if (!o.isSprite) o.geometry?.dispose();
+    if (!o.isSprite && !o.geometry?.userData.shared) o.geometry?.dispose();
     if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => m.dispose());
   });
 }
@@ -264,9 +264,89 @@ export function mark(fx, at, kind, size = 1.6, hold = 5) {
   }).then(() => discard(mesh));
 }
 
+// Broken stone: a few lumps with flat, uneven faces, and a grain to cover them.
+let lumps;
+const grain = () => canvasTexture('grain', 256, (g, s) => {
+  g.fillStyle = '#b8b8b8'; g.fillRect(0, 0, s, s);
+  for (let i = 0; i < 2600; i++) { const l = rand(70, 255) | 0, r = rand(0.6, i % 40 ? 4 : 16); g.fillStyle = `rgba(${l},${l},${l},${i % 40 ? 0.3 : 0.12})`; g.beginPath(); g.ellipse(rand(0, s), rand(0, s), r, r * rand(0.4, 1), rand(0, 3), 0, 7); g.fill(); }
+});
+export function stoneShape() {
+  lumps ??= [0, 1, 2, 3, 4].map(() => {
+    const geo = new THREE.IcosahedronGeometry(1, 2), at = geo.attributes.position, p = V();
+    // Cut it with random planes: every point beyond a plane is pressed back onto it.
+    const cuts = Array.from({ length: 11 }, () => ({ n: V().randomDirection(), d: rand(0.52, 0.86) }));
+    for (let i = 0; i < at.count; i++) {
+      p.fromBufferAttribute(at, i);
+      for (const { n, d } of cuts) { const over = p.dot(n) - d; if (over > 0) p.addScaledVector(n, -over); }
+      const rough = 1 + 0.05 * Math.sin(p.x * 13 + p.y * 7) * Math.sin(p.z * 11 - p.y * 5);
+      at.setXYZ(i, p.x * rough, p.y * rough, p.z * rough);
+    }
+    geo.computeVertexNormals();
+    geo.userData.shared = true;
+    return geo;
+  });
+  return lumps[Math.floor(Math.random() * lumps.length)];
+}
+export function stone(color, size = 1) {
+  const m = new THREE.Mesh(stoneShape(), new THREE.MeshStandardMaterial({ color, map: grain(), bumpMap: grain(), bumpScale: 2.5, roughness: 0.95, flatShading: true }));
+  m.scale.setScalar(size);
+  m.rotation.set(rand(0, 6), rand(0, 6), rand(0, 6));
+  m.castShadow = true;
+  return m;
+}
+
+// Earth thrown up by a blow: a dark spray of dirt and a cloud that hangs.
+export function dirt(fx, at, { color = '#6b4a2c', dust: haze = '#b08a58', count = 24, speed = 4 } = {}) {
+  burst(fx, V(at.x, 0.15, at.z), { color, count, speed, up: 0.9, life: 0.7, size: 0.1, grow: 0.8, gravity: 13, drag: 0.4, pool: 'mix' });
+  burst(fx, V(at.x, 0.25, at.z), { color: haze, count: Math.round(count * 0.5), speed: speed * 0.5, up: 0.7, life: 1.2, size: 0.55, grow: 3, gravity: 0.4, drag: 2.4, cell: 'smoke', spin: 1, pool: 'mix', strength: 0.6 });
+}
+
+// Foam as it lies on moving water: a torn net, pulled out in the direction it runs.
+const froth = () => canvasTexture('froth', 256, (g, s) => {
+  const pic = g.createImageData(s, s), n = 26, spots = Array.from({ length: n }, () => [rand(0, s), rand(0, s)]);
+  for (let y = 0; y < s; y++) for (let x = 0; x < s; x++) {
+    const wx = x + 9 * Math.sin(y * 0.09) + 4 * Math.sin(y * 0.31 + x * 0.05), wy = y + 7 * Math.sin(x * 0.08);
+    let near = 1e9, next = 1e9;
+    for (const [px, py] of spots) {
+      let dx = Math.abs(wx - px) % s, dy = Math.abs(wy - py) % s;
+      dx = Math.min(dx, s - dx); dy = Math.min(dy, s - dy) * 0.5;
+      const d = Math.hypot(dx, dy);
+      if (d < near) { next = near; near = d; } else if (d < next) next = d;
+    }
+    const line = Math.max(0, 1 - (next - near) / 7), patch = 0.5 + 0.5 * Math.sin(x * 0.05 + 2) * Math.sin(y * 0.04), l = 255 * line * line * patch;
+    pic.data.set([l, l, l, 255], (y * s + x) * 4);
+  }
+  g.putImageData(pic, 0, 0);
+});
+
+// A breaking wave: a glassy back, a lip that curls over and foam along the top.
+// It faces +z, is about 4 m across and 1 m high, and stands on y = 0.
+export function breaker({ deep, main, foam, opacity = 0.86 }) {
+  const across = 44, around = 22, geo = new THREE.PlaneGeometry(1, 1, across, around), at = geo.attributes.position, tint = new Float32Array(at.count * 4);
+  const c = new THREE.Color(), low = new THREE.Color(deep), mid = new THREE.Color(main), top = new THREE.Color(foam);
+  // The outline from the side, from the back foot over the crest to the tip of the lip.
+  const side = new THREE.CatmullRomCurve3([V(0, 0, -1.5), V(0, 0.2, -0.9), V(0, 0.62, -0.42), V(0, 0.96, -0.02), V(0, 1.02, 0.3), V(0, 0.86, 0.52), V(0, 0.68, 0.56)]);
+  const bumps = Array.from({ length: 5 }, () => [rand(2, 9), rand(0, 6), rand(0.02, 0.07)]);
+  for (let j = 0, i = 0; j <= around; j++) for (let k = 0; k <= across; k++, i++) {
+    const u = j / around, x = k / across * 2 - 1, p = side.getPoint(u), edge = Math.pow(Math.cos(x * Math.PI / 2), 0.55);
+    const ragged = bumps.reduce((sum, [f, o, h]) => sum + Math.sin(x * f + o + u * 3) * h, 0);
+    at.setXYZ(i, x * 2 + ragged * 0.4, Math.max(0, p.y * (0.25 + 0.75 * edge) * (1 + ragged)), p.z * (0.5 + 0.5 * edge) + ragged * u * 1.6 - (1 - edge) * 0.7);
+    const white = THREE.MathUtils.smoothstep(u + ragged * 1.5 + rand(-0.06, 0.06), 0.62, 0.9);
+    c.copy(low).lerp(mid, Math.min(1, u * 1.7)).lerp(top, white);
+    // It thins out to nothing at the back and at both ends, so it has no cut edge.
+    const solid = Math.min(1, u * 4.5) * Math.min(1, (1 - Math.abs(x)) * 5);
+    tint.set([c.r, c.g, c.b, solid * (0.72 + 0.28 * white)], i * 4);
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(tint, 4));
+  geo.computeVertexNormals();
+  const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, opacity, roughness: 0.12, side: THREE.DoubleSide, depthWrite: false, bumpMap: froth(), bumpScale: 5, emissive: foam, emissiveMap: froth(), emissiveIntensity: 0.55 }));
+  mesh.renderOrder = 4;
+  return mesh;
+}
+
 // Chunks of rock or ice thrown up by a hit: they tumble, bounce and sink away.
 export function rubble(fx, at, { color = '#85745c', count = 12, speed = 4, size = 0.16, shiny = false } = {}) {
-  const mesh = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1, 0), new THREE.MeshStandardMaterial({ color, roughness: shiny ? 0.12 : 0.95, flatShading: true, emissive: shiny ? color : '#000000', emissiveIntensity: 0.25 }), count);
+  const mesh = new THREE.InstancedMesh(shiny ? new THREE.DodecahedronGeometry(1, 0) : stoneShape(), new THREE.MeshStandardMaterial({ color, map: shiny ? null : grain(), roughness: shiny ? 0.12 : 0.95, flatShading: true, emissive: shiny ? color : '#000000', emissiveIntensity: 0.25 }), count);
   mesh.castShadow = true;
   mesh.frustumCulled = false;
   const bits = Array.from({ length: count }, () => {

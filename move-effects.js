@@ -6,7 +6,7 @@
 // resolves when it arrives; `impact` is what happens to the target.
 // On a miss the caller passes a `b` past the target, so the attack flies by.
 import * as THREE from './vendor/three.min.js';
-import { beam, burst, charge, discard, dust, fly, glowSprite, lightning, mark, ring, rubble, slash, stream, trail } from './effect-kit.js';
+import { beam, breaker, burst, charge, dirt, discard, dust, fly, glowSprite, lightning, mark, ring, rubble, slash, stone, stream, trail } from './effect-kit.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -25,7 +25,7 @@ export const LOOKS = {
   fighting: { core: '#fff0d8', main: '#ff6a3a', deep: '#a01808', cell: 'spark', mark: 'crack', rubble: '#8a7a64' },
   normal: { core: '#ffffff', main: '#f2ead8', deep: '#a09480', cell: 'spark' },
   rock: { core: '#f0dcb8', main: '#b8966a', deep: '#5a4632', cell: 'dot', smoke: '#8a7a64', mark: 'crack', rubble: '#85745c' },
-  ground: { core: '#ffe4b0', main: '#d29a54', deep: '#6b4420', cell: 'dot', smoke: '#b08a58', mark: 'crack', rubble: '#a07a48' },
+  ground: { core: '#e8c890', main: '#a87a48', deep: '#5a3a1e', cell: 'dot', smoke: '#b08a58', mark: 'crack', rubble: '#a07a48' },
   poison: { core: '#f4c8ff', main: '#b84ae0', deep: '#5a1080', cell: 'drop', mark: 'ooze' },
   flying: { core: '#ffffff', main: '#cfe4ff', deep: '#8fb0e0', cell: 'feather' },
   bug: { core: '#f4ffb0', main: '#b4e02a', deep: '#5a7a08', cell: 'dot' },
@@ -68,6 +68,13 @@ async function volley(fx, a, b, count, gap, make, opts) {
 
 const solid = (geo, color, extra = {}) => { const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color, roughness: 0.9, flatShading: true, ...extra })); m.castShadow = true; return m; };
 
+// Water under pressure: a dense body, bright streaks round it and spray that hangs back.
+function gush(fx, a, b, { duration, travel, arc = 0, wide = 1 }) {
+  stream(fx, a, b, { duration, travel, rate: 150, spread: 0.12 * wide, arc, color: '#8fd0f8', end: '#3f98dc', size: 0.34 * wide, grow: 1.7, cell: 'smoke', pool: 'mix', strength: 0.85, spin: 4 });
+  stream(fx, a, b, { duration, travel, rate: 170, spread: 0.3 * wide, arc, color: '#f4fcff', end: '#9fdcff', size: 0.42 * wide, grow: 1.4, cell: 'drop', pool: 'mix', strength: 0.95 });
+  stream(fx, a, b, { duration, travel: travel * 1.25, rate: 46, spread: 0.75 * wide, arc: arc + 0.15, color: '#ffffff', end: '#cfeaf8', size: 0.28, grow: 3.6, cell: 'smoke', pool: 'mix', strength: 0.32, spin: 2 });
+}
+
 // The plain way each type attacks: what comes out of the Pokemon and flies across.
 const STREAMS = {
   fire(fx, a, b, p) {
@@ -78,8 +85,7 @@ const STREAMS = {
     return fx.timeline.wait(0.36);
   },
   water(fx, a, b, p) {
-    stream(fx, a, b, { duration: 0.55, travel: 0.38, rate: 190, spread: 0.3 * p, arc: 0.12, color: '#e0f6ff', end: '#2a86e0', size: 0.24 * p, grow: 1.5, cell: 'drop', pool: 'mix', strength: 0.9 });
-    stream(fx, a, b, { duration: 0.55, travel: 0.38, rate: 60, spread: 0.2, arc: 0.12, color: '#6fc4ff', size: 0.3 * p, grow: 1.4 });
+    gush(fx, a, b, { duration: 0.55, travel: 0.38, arc: 0.12, wide: 0.75 * p });
     return fx.timeline.wait(0.38);
   },
   async electric(fx, a, b, p) {
@@ -123,7 +129,7 @@ const STREAMS = {
     discard(s);
   },
   async rock(fx, a, b, p) {
-    await volley(fx, a, b, 5, 0.07, () => solid(new THREE.DodecahedronGeometry(rand(0.16, 0.34) * p, 0), '#8a7a64'), { duration: 0.46, arc: 1.2, each: (k, m) => { m.rotation.x += 0.2; m.rotation.z += 0.15; } });
+    await volley(fx, a, b, 5, 0.07, () => stone('#a08c72', rand(0.2, 0.42) * p), { duration: 0.46, arc: 1.2, each: (k, m) => { m.rotation.x += 0.2; m.rotation.z += 0.15; } });
   },
   ground(fx, a, b, p) { return quake(fx, 'ground', a, b, p * 0.7); },
   poison(fx, a, b, p) {
@@ -173,22 +179,24 @@ async function orb(fx, type, a, b, p) {
   discard(ball);
 }
 
-// The ground heaves and splits in a line toward the target.
+// The ground heaves and splits in a line toward the target: slabs of it are
+// shoved up and fall back, throwing dirt.
 async function quake(fx, type, a, b, p) {
-  const l = lookOf(type), n = 8;
+  const l = lookOf(type), n = 8, across = V().subVectors(b, a).setY(0).normalize().applyAxisAngle(V(0, 1, 0), Math.PI / 2);
   for (let i = 1; i <= n; i++) {
-    const at = V().lerpVectors(a, b, i / n).setY(0);
-    const spike = solid(new THREE.ConeGeometry(0.3 * p, 1.1, 5), l.main, { roughness: 1 });
-    spike.position.copy(at);
-    spike.rotation.set(rand(-0.25, 0.25), rand(0, 6), rand(-0.25, 0.25));
-    fx.scene.add(spike);
-    fx.timeline.tween(0.6, k => {
-      const up = k < 0.22 ? k / 0.22 : 1 - (k - 0.22) / 0.78;
-      spike.scale.set(1, Math.max(0.01, up * (0.8 + i * 0.14) * p), 1);
-      spike.position.y = up * 0.4 * p;
-    }).then(() => discard(spike));
-    dust(fx, at, { color: l.smoke || '#b08a58', count: 5, speed: 1.6, size: 0.5 });
-    if (i % 3 === 0) { mark(fx, at, 'crack', 0.9 * p, 4); rubble(fx, at, { color: l.rubble || '#8a7a64', count: 4, speed: 3.2, size: 0.1 }); }
+    const mid = V().lerpVectors(a, b, i / n).setY(0), tall = (0.55 + i * 0.09) * p;
+    for (const way of i % 2 ? [-1, 1] : [1, -1]) {
+      const slab = stone(l.rubble || '#8a6a48'), at = mid.clone().addScaledVector(across, way * rand(0.12, 0.34)), h = tall * rand(0.7, 1.15), fat = rand(0.24, 0.42) * p, lean = way * rand(0.2, 0.55);
+      slab.rotation.set(lean * across.z, rand(0, 6), -lean * across.x, 'YXZ');
+      fx.scene.add(slab);
+      fx.timeline.tween(rand(0.7, 0.95), k => {
+        const up = k < 0.16 ? Math.sin(k / 0.16 * Math.PI / 2) : 1 - Math.pow((k - 0.16) / 0.84, 2);
+        slab.scale.set(fat, h, fat * 0.7);
+        slab.position.set(at.x, h * (up * 0.95 - 0.92), at.z);
+      }).then(() => discard(slab));
+    }
+    dirt(fx, mid, { color: l.deep, dust: l.smoke || '#b08a58', count: 12, speed: 3.6 * p });
+    if (i % 3 === 0) { mark(fx, mid, 'crack', 0.9 * p, 4); rubble(fx, mid, { color: l.rubble || '#8a7a64', count: 4, speed: 3.4, size: 0.12 }); }
     fx.shake(0.45 * p);
     await fx.timeline.wait(0.045);
   }
@@ -200,6 +208,13 @@ const TRAVEL = {
   quake,
   async beam(fx, type, a, b, p) {
     const l = lookOf(type);
+    if (type === 'water') {
+      await charge(fx, a, l.main, { time: 0.22, count: 14 });
+      fx.shake(0.45);
+      gush(fx, a, b, { duration: 0.6, travel: 0.24, wide: 1.7 * p });
+      beam(fx, a, b, { color: l.main, core: l.core, width: 0.17 * p, duration: 0.6, wobble: 0.25 });
+      return fx.timeline.wait(0.24);
+    }
     await charge(fx, a, l.main, { time: 0.3, count: 26 });
     fx.shake(0.35);
     const { landed } = beam(fx, a, b, { color: l.main, core: l.core, width: 0.34 * p, duration: 0.62 });
@@ -216,28 +231,36 @@ const TRAVEL = {
     fx.timeline.wait(0.09).then(() => lightning(fx, V(b.x - 1, 9, b.z), b, { duration: 0.3, width: 0.09 * p, jag: 1.4, color: l.deep }));
     await fx.timeline.wait(0.04);
   },
-  // A wall of water (or sludge, heat, sound) rolls over the target.
+  // A wave of water, sludge or slush breaks over the target. Heat and sound have
+  // no wall: a front of flames, or rings of pressed air.
   async wave(fx, type, a, b, p) {
     const l = lookOf(type), way = V().subVectors(b, a).setY(0).normalize(), side = V(-way.z, 0, way.x);
-    const start = onGround(a).addScaledVector(way, 0.3), end = onGround(b).addScaledVector(way, 0.8), at = V();
-    const wall = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 1.0, 3.8, 20, 1, true, -0.4, Math.PI * 0.95), new THREE.MeshStandardMaterial({ color: l.main, transparent: true, opacity: type === 'fire' ? 0.25 : 0.6, roughness: 0.08, emissive: l.deep, emissiveIntensity: 0.6, side: THREE.DoubleSide, depthWrite: false }));
-    wall.quaternion.setFromUnitVectors(V(0, 1, 0), side);
-    wall.renderOrder = 4;
-    fx.scene.add(wall);
-    const roll = fx.timeline.tween(0.62, k => {
+    const start = onGround(a).addScaledVector(way, 0.2), end = onGround(b).addScaledVector(way, 0.7), at = V();
+    const wet = ['water', 'poison', 'ice', 'ground', 'grass'].includes(type), hot = type === 'fire';
+    if (!wet && !hot) { await STREAMS.psychic(fx, a, b); return; }
+    const wall = wet && breaker({ ...(type === 'water' ? { deep: '#0f4f78', main: '#4aa6cc' } : { deep: l.deep, main: l.main }), foam: type === 'poison' ? '#e6b0f6' : '#ffffff' });
+    if (wall) { wall.rotation.y = Math.atan2(way.x, way.z); fx.scene.add(wall); }
+    const roll = fx.timeline.tween(0.66, k => {
       at.lerpVectors(start, end, k);
-      const up = Math.sin(Math.min(k * 1.25, 1) * Math.PI * 0.62);
-      wall.position.copy(at).setY(-0.35 + up * 0.5 * p);
-      wall.scale.set(p * (0.5 + up), 0.7 + up * 0.5, p * (0.4 + up));
-      wall.material.opacity = (type === 'fire' ? 0.25 : 0.6) * (k > 0.8 ? (1 - k) / 0.2 : 1);
-      for (let i = 0; i < 4; i++) {
-        const s = rand(-1.9, 1.9);
-        const q = at.clone().addScaledVector(side, s).setY(rand(0.1, 1.7 * up * p));
-        fx.particles[type === 'fire' ? 'add' : 'mix'].emit(q, way.clone().multiplyScalar(rand(1.5, 4)).setY(rand(0.6, 2.4)), { color: l.core, end: l.main, size: rand(0.15, 0.4), grow: 1.4, life: 0.5, gravity: 6, cell: l.cell });
+      const up = Math.sin(Math.min(k * 1.15, 1) * Math.PI * 0.6) * (k > 0.78 ? 1 - (k - 0.78) / 0.22 * 0.75 : 1);
+      if (wall) {
+        wall.position.copy(at);
+        wall.scale.set(0.75 + up * 0.35, 0.25 + up * 1.75 * p, 0.6 + up * 0.7);
+        wall.material.opacity = 0.86 * (k > 0.78 ? (1 - k) / 0.22 : 1);
+      }
+      for (let i = 0; i < 5; i++) {
+        const s = rand(-1.8, 1.8), near = 1 - Math.abs(s) / 2.6, tall = (0.25 + up * 1.75 * p) * near;
+        const q = at.clone().addScaledVector(side, s).addScaledVector(way, rand(0.1, 0.6));
+        const v = way.clone().multiplyScalar(rand(2, 5)).setY(rand(0.4, 2.6));
+        if (hot) fx.particles.add.emit(q.setY(rand(0.1, tall)), v, { color: l.main, end: l.deep, size: rand(0.4, 0.8), grow: 2, life: 0.55, gravity: -3, cell: 'flame', spin: 2, strength: 0.7 });
+        else {
+          fx.particles.mix.emit(q.setY(tall * rand(0.8, 1)), v, { color: l.core, end: l.main, size: rand(0.2, 0.42), grow: 1.1, life: 0.6, gravity: 9, cell: l.cell });
+          if (i < 3) fx.particles.mix.emit(q.setY(i ? tall * 0.9 : 0.15), v.multiplyScalar(0.5), { color: '#ffffff', end: l.core, size: 0.35, grow: 2.6, life: 0.6, gravity: 2, cell: 'smoke', spin: 2, strength: 0.4 });
+        }
       }
     });
-    roll.then(() => discard(wall));
-    await fx.timeline.wait(0.46);
+    if (wall) roll.then(() => discard(wall));
+    await fx.timeline.wait(0.5);
   },
   // A whirlwind of the type's matter closes round the target.
   async storm(fx, type, a, b, p) {
@@ -263,10 +286,10 @@ const TRAVEL = {
     dust(fx, a, { color: l.smoke || '#8a7a64', count: 8, speed: 1.5 });
     for (let i = 0; i < n; i++) {
       const land = V(b.x + rand(-0.9, 0.9), 0.3, b.z + rand(-0.6, 0.6));
-      const stone = solid(new THREE.DodecahedronGeometry(rand(0.26, 0.52) * p, 0), l.rubble || '#85745c');
-      fly(fx, stone, V(land.x - 1.2, 7.5, land.z - 0.8), land, { duration: 0.34, arc: 0, ease: t => t * t, each: (k, m) => { m.rotation.x += 0.17; m.rotation.y += 0.12; } }).then(() => {
-        discard(stone);
-        dust(fx, land, { color: l.smoke || '#8a7a64', count: 6, speed: 1.8, size: 0.5 });
+      const boulder = stone(l.rubble || '#94826a', rand(0.36, 0.68) * p);
+      fly(fx, boulder, V(land.x - 1.2, 7.5, land.z - 0.8), land, { duration: 0.34, arc: 0, ease: t => t * t, each: (k, m) => { m.rotation.x += 0.17; m.rotation.y += 0.12; } }).then(() => {
+        discard(boulder);
+        dirt(fx, land, { color: l.deep, dust: l.smoke || '#8a7a64', count: 12, speed: 3.4 });
         rubble(fx, land, { color: l.rubble || '#85745c', count: 4, speed: 3, size: 0.11 });
         fx.shake(0.6 * p);
       });
@@ -299,9 +322,11 @@ export const SHAKE = { rock: 1.5, ground: 1.7, fighting: 1.4, dragon: 1.3, elect
 export function impact(fx, type, at, { power = 1, style = 'stream', big = false } = {}) {
   const l = lookOf(type), low = onGround(at), n = k => Math.round(k * power * (big ? 1.4 : 1));
   const glowCell = l.cell === 'leaf' || l.cell === 'feather' || l.cell === 'drop' ? 'dot' : l.cell;
-  burst(fx, at, { color: l.core, end: l.main, count: n(18), speed: 6 * power, life: 0.35, size: 0.34, grow: 0.3, cell: 'spark', spin: 6 });
-  burst(fx, at, { color: l.main, end: l.deep, count: n(24), speed: 3.6 * power, life: 0.6, size: 0.42, grow: 1.5, cell: glowCell, spin: 4 });
-  ring(fx, at, { color: l.main, to: 2.2 * power, flat: false, duration: 0.32, width: 0.1 });
+  const earth = type === 'rock' || type === 'ground';   // stone and dirt fly; they do not shine
+  burst(fx, at, { color: l.core, end: l.main, count: n(earth ? 6 : 18), speed: 6 * power, life: 0.35, size: 0.34, grow: 0.3, cell: 'spark', spin: 6 });
+  if (earth) dirt(fx, low, { color: l.deep, dust: l.smoke, count: n(36), speed: 5.5 * power });
+  else burst(fx, at, { color: l.main, end: l.deep, count: n(type === 'water' ? 6 : 24), speed: 3.6 * power, life: 0.6, size: 0.42, grow: 1.5, cell: glowCell, spin: 4 });
+  if (!earth) ring(fx, at, { color: l.main, to: 2.2 * power, flat: false, duration: 0.32, width: 0.1 });
   if (style === 'dash') { slash(fx, at, { color: l.core, count: big ? 4 : 3, size: 1.1 + power * 0.35 }); dust(fx, low, { count: n(12) }); }
   if (big) ring(fx, low, { color: l.core, to: 4.6 * power, duration: 0.55, width: 0.08, strength: 0.8 });
   if (l.mark) mark(fx, low, l.mark, (l.mark === 'crack' ? 1.5 : 1.25) * Math.min(1.5, power));
@@ -312,7 +337,7 @@ export function impact(fx, type, at, { power = 1, style = 'stream', big = false 
     burst(fx, at, { color: '#ff9a28', end: '#8a1500', count: n(24), speed: 2.2, up: 0.9, life: 0.9, size: 0.6, grow: 2.2, gravity: -3, cell: 'flame', spin: 2, strength: 0.8 });
     burst(fx, at, { color: '#ffd070', end: '#ff4a00', count: n(26), speed: 5, up: 0.8, life: 1.1, size: 0.07, grow: 0.5, gravity: 3, drag: 1.2 });
   }
-  if (type === 'water') { burst(fx, at, { color: '#f0fbff', end: '#4fb0f0', count: n(46), speed: 5.5, up: 0.85, life: 0.8, size: 0.2, grow: 0.8, gravity: 11, drag: 0.4, cell: 'drop', pool: 'mix' }); ring(fx, low, { color: '#8fd4ff', to: 3 * power, duration: 0.6 }); }
+  if (type === 'water') { burst(fx, at, { color: '#ffffff', end: '#8fd0f8', count: n(54), speed: 6, up: 0.8, life: 0.8, size: 0.4, grow: 0.7, gravity: 12, drag: 0.4, cell: 'drop', pool: 'mix' }); burst(fx, at, { color: '#ffffff', end: '#cfeaf8', count: n(16), speed: 2.6, life: 0.7, size: 0.5, grow: 2.6, gravity: 1, cell: 'smoke', pool: 'mix', strength: 0.45, spin: 2 }); ring(fx, low, { color: '#8fd4ff', to: 3 * power, duration: 0.6 }); }
   if (type === 'electric') for (let i = 0; i < 3; i++) lightning(fx, at, V(at.x + rand(-1.6, 1.6), rand(0, 2.8), at.z + rand(-1, 1)), { duration: 0.32, width: 0.05, jag: 0.4, forks: 1 });
   if (type === 'grass') burst(fx, at, { color: '#7ae05a', end: '#2a7a2a', count: n(22), speed: 3.4, life: 1.2, size: 0.34, grow: 0.9, gravity: 2, drag: 2, cell: 'leaf', spin: 10, pool: 'mix' });
   if (type === 'flying') burst(fx, at, { color: '#ffffff', end: '#c8d8f0', count: n(14), speed: 3, life: 1.4, size: 0.36, grow: 1, gravity: 1, drag: 2.4, cell: 'feather', spin: 5, pool: 'mix' });

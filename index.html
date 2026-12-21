@@ -1387,14 +1387,14 @@ const BattlePokemon = ({ pokemon, hp, maxHp, status, statBoosts, shaking, flashi
 };
 
 // One move. Small print under its name: how many are left, and how well it will
-// work on the Pokemon it is aimed at (a star when this place makes it stronger).
+// work on the Pokemon it is aimed at (an arm when this place makes it stronger).
 const AttackButton = ({ attack, left, foe, place, onClick, disabled: locked, slotIndex }) => {
   const typeData = TYPE_DATA[attack.type] || TYPE_DATA.normal;
   const moveIcon = MOVE_ICONS[attack.name] || typeData.icon;
   const disabled = locked || left <= 0;
   const effect = attack.power ? BattleRules.effectiveness(attack.type, foe) : 1;
   const hint = effect === 0 ? '🚫 No effect' : effect > 1 ? '💥 Super!' : effect < 1 ? '🔻 Weak' : '';
-  const star = attack.power && BattleRules.placeLift(attack.type, place) > 1 ? '⭐' : '';
+  const lift = attack.power && BattleRules.placeLift(attack.type, place) > 1 ? ' 💪' : '';
 
   const slotColors = [
     { bg: 'linear-gradient(135deg, #E53935 0%, #C62828 100%)', border: '#EF5350' },
@@ -1409,7 +1409,7 @@ const AttackButton = ({ attack, left, foe, place, onClick, disabled: locked, slo
       <span style={{ fontSize: '20px' }}>{moveIcon}</span>
       <span>
         {attack.name}
-        <span style={{ display: 'block', fontSize: '10px', lineHeight: '13px', whiteSpace: 'nowrap', opacity: 0.95 }}>{Number.isFinite(left) && `×${left} `}{hint}{star}</span>
+        <span style={{ display: 'block', fontSize: '10px', lineHeight: '13px', whiteSpace: 'nowrap', opacity: 0.95 }}>{Number.isFinite(left) && `×${left} `}{hint}{lift}</span>
       </span>
     </button>
   );
@@ -2000,7 +2000,7 @@ function PokemonBattle() {
                   transform: isSelected ? 'scale(1.05)' : 'scale(1)', transition: 'all 0.2s',
                   display: 'flex', flexDirection: 'column', justifyContent: 'flex-end'
                 }}>
-                  <div style={{ padding: '10px 4px 3px', background: 'linear-gradient(transparent, rgba(0,0,0,0.8))', color: 'white', fontWeight: 'bold', fontSize: '13px', textShadow: '0 1px 3px #000' }}>{s.name}{helps && <span style={{ fontSize: '11px' }}> ⭐{helps}</span>}</div>
+                  <div style={{ padding: '10px 4px 3px', background: 'linear-gradient(transparent, rgba(0,0,0,0.8))', color: 'white', fontWeight: 'bold', fontSize: '13px', textShadow: '0 1px 3px #000' }}>{s.name}{helps && <span style={{ display: 'block', fontSize: '11px', whiteSpace: 'nowrap' }}>💪{helps}</span>}</div>
                 </div>
               );
             })}

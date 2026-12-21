@@ -50,8 +50,9 @@ function draw(name, g, s) {
     [[1, 0], [0, 1]].forEach(([x, y]) => { g.beginPath(); g.moveTo(mid - x * s * 0.48, mid - y * s * 0.48); g.lineTo(mid + y * s * 0.03, mid + x * s * 0.03); g.lineTo(mid + x * s * 0.48, mid + y * s * 0.48); g.lineTo(mid - y * s * 0.03, mid - x * s * 0.03); g.fill(); });
   }
   if (name === 'drop') {
-    g.fillStyle = soft([[0, 0.55], [0.6, 0.75], [0.72, 1], [0.86, 0.1], [1, 0]]); g.fillRect(0, 0, s, s);
-    g.fillStyle = '#fff'; g.beginPath(); g.ellipse(s * 0.38, s * 0.36, s * 0.08, s * 0.05, -0.7, 0, 7); g.fill();
+    // A streak of water, as the eye sees a drop go by; it is turned the way it flies.
+    g.save(); g.translate(mid, mid); g.scale(0.3, 1); g.translate(-mid, -mid);
+    g.fillStyle = soft([[0, 1], [0.35, 0.85], [0.7, 0.3], [1, 0]]); g.fillRect(0, 0, s, s); g.restore();
   }
   if (name === 'flake') {
     g.lineWidth = 5; g.lineCap = 'round';
@@ -71,6 +72,7 @@ function sheet() {
 }
 
 const VERTEX = /* glsl */`
+  #define DROP ${CELLS.indexOf('drop')}.0
   uniform float uTime, uScale;
   attribute vec3 aVel, aFrom, aTo;
   attribute vec4 aLife;    // born, life, gravity, drag
@@ -89,6 +91,13 @@ const VERTEX = /* glsl */`
     gl_Position = projectionMatrix * mv;
     gl_PointSize = min(mix(aLook.x, aLook.y, k) * uScale * projectionMatrix[1][1] / -mv.z, 380.0);
     float a = aLook.z + aLook.w * age;
+    if (aCell.x == DROP) {   // drops point the way they are going on the screen
+      vec3 v = aVel * exp(-d * age) - vec3(0.0, aLife.z * age, 0.0);
+      vec4 ahead = projectionMatrix * viewMatrix * vec4(p + v * 0.02, 1.0);
+      vec2 way = ahead.xy / ahead.w - gl_Position.xy / gl_Position.w;
+      way.x *= projectionMatrix[1][1] / projectionMatrix[0][0];
+      a = length(way) > 0.0004 ? atan(way.x, way.y) : 0.0;
+    }
     vWorn = k;
     vTurn = vec3(cos(a), sin(a), aCell.x);
     vTint = vec4(mix(aFrom, aTo, k), aCell.y * smoothstep(0.0, 0.06, k) * (1.0 - smoothstep(0.45, 1.0, k)));

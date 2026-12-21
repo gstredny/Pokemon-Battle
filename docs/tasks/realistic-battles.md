@@ -38,3 +38,12 @@ Drafted by Claude for George to confirm:
 - 3D versions of the kids' drawings, and any change to their stats.
 - Songs (sound effects only).
 - Publishing: going live is George's call.
+
+## Attempts (append only)
+
+- 2026-12-21: Before: `node --test tests/*.test.js` 36 pass; `node dev/battle-edge-check.cjs` failed to start (Babel 8); `node dev/play-check.mjs --no3d` passed. 40,000 simulated battles under the old rules: Dragonite won 80%, Pikachu 31%, 0.5% of battles never ended.
+- 2026-12-21: No Blender MCP server is connected to this session; Blender itself ran headless for the places and the family.
+- 2026-12-21: Rules moved to `battle-rules.js`, real Pokemon to `pokedex.js`. 40,000 battles under the new rules, good players: real Pokemon 40% to 61%, player 1 wins 49.5%, none endless. Small kids tapping anything: 38% to 58%. Allymon (a kid's drawing) wins 30 to 32%; kids' stats were left alone.
+- 2026-12-21: Controls: 15 broken rules each turned `tests/battle-rules.test.js` red; 9 breakages of the battle screen each turned `dev/battle-edge-check.cjs` red (one, poison after a win, only after the check was made to wait longer); a file taken off `assets.json` turned `tests/offline.test.js` red.
+- 2026-12-21: Found on the live version too: the trainers' 3D models were never on the offline list. Fixed.
+- 2026-12-21: The 3D play check passed once (Volcano, 23 moves), then failed at the swap when run next to other checks: it looked for a message shown for 0.8 s and the software renderer was too slow. The swap itself had worked. The check now records the message as it appears.

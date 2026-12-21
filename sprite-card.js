@@ -186,7 +186,7 @@ export class SpriteCard {
     this.moves.uSky.value = actor.scene.userData.skyOnFighters ?? 1;
     const bright = Number((/brightness\(([\d.]+)\)/.exec(actor.filter) || [])[1] || 1);
     this.material.emissiveIntensity = this.glow + (bright - 1) * 0.5;
-    this.material.color.set(/sepia/.test(actor.filter) ? '#ff7070' : TINTS[actor.status] || '#ffffff');
+    this.material.color.set(/sepia\(1\)/.test(actor.filter) ? '#ff7070' : /sepia/.test(actor.filter) ? '#ffc4b8' : TINTS[actor.status] || '#ffffff');
     this.material.emissive.set(actor.status === 'frozen' ? '#bfe9ff' : '#ffffff');
     this.material.transparent = actor.opacity < 0.999;
     this.material.opacity = actor.opacity;

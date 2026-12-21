@@ -113,8 +113,13 @@ try {
   }
   await step('Ash switches Pikachu for Whalley' + (no3d ? '' : ', who comes out as his picture'), async () => {
     // The Whalley ball in Ash's team row (3D HUD card or 2D team indicator).
+    // Its message shows for under a second, so note it as it appears: a slow machine could look too late.
+    await page.evaluate(() => {
+      window.__said = false;
+      new MutationObserver(() => { if (document.body.innerText.includes('Whalley, go!')) window.__said = true; }).observe(document.body, { childList: true, subtree: true, characterData: true });
+    });
     await page.locator('img[alt="Whalley"]').first().click();
-    await page.locator('text=Whalley, go!').waitFor({ timeout: 5000 });
+    await page.waitForFunction(() => window.__said, null, { timeout: 15000 }).catch(() => { throw new Error('nobody said "Whalley, go!"'); });
     if (!no3d) {
       await page.waitForFunction(() => [...document.querySelectorAll('button')].some(b => !b.disabled && b.textContent.trim() && !b.textContent.includes('⤢')), null, { timeout: 30000 });
       // Pikachu goes back in its ball and Whalley comes out as his picture.

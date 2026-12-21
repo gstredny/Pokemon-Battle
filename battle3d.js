@@ -1677,7 +1677,7 @@ class BattleScene {
   // Contact: everything holds for a heartbeat, then the blow goes through.
   land(type, at, power, style, big) {
     this.lastHit = { type, power };
-    this.flash(at, (LOOKS[type] || LOOKS.normal).main, 2 + power * 1.5, 0.45);
+    this.flash(at, (LOOKS[type] || LOOKS.normal).main, ({ rock: 0.3, ground: 0.3, water: 0.5 }[type] ?? 1) * (2 + power * 1.5), 0.45);
     impact(this.fx, type, at, { power, style, big });
     this.fx.shake((SHAKE[type] ?? 1) * (0.7 + power * 0.45));
     this.stop = Math.max(this.stop, big ? 0.13 : 0.06);
@@ -1718,8 +1718,8 @@ class BattleScene {
         actor.bend = -0.24 * power * back + Math.sin(k * 26) * 0.05 * (1 - k);
         actor.yaw = back * 0.35 * (side === 1 ? 1 : -1);
         actor.squash = 1 - Math.sin(Math.min(k / 0.25, 1) * Math.PI) * 0.16;
-        actor.filter = k < 0.16 ? 'brightness(4)' : k < 0.34 ? 'sepia(1)' : 'none';
-        if (!slid && k > 0.3 && power > 1) { slid = true; dust(this.fx, this.tmpB.copy(actor.pos).add(actor.offset), { count: 8, speed: 1.5, size: 0.5 }); }
+        actor.filter = k < 0.1 ? 'brightness(1.7)' : k < 0.32 ? 'sepia(0.4)' : 'none';   // a glint, then a flush
+        if (!slid && k > 0.12 && power > 0.7) { slid = true; dust(this.fx, this.tmpB.copy(actor.pos).add(actor.offset), { count: 8, speed: 1.5, size: 0.5 }); }
       });
       actor.offset.set(0, 0, 0); actor.filter = 'none'; actor.rise = actor.rot = actor.bend = actor.yaw = 0; actor.squash = 1;
     });
