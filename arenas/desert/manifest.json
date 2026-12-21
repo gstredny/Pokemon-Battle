@@ -1,0 +1,21 @@
+{
+  "id": "desert",
+  "scene": "scene.glb",
+  "sky": {
+    "background": "sky.jpg",
+    "light": "light.hdr",
+    "sun": [
+      0.5322,
+      0.7285,
+      0.4314
+    ]
+  },
+  "patch": {
+    "color": "patch/color.jpg",
+    "normal": "patch/normal.jpg",
+    "roughness": "patch/roughness.jpg"
+  },
+  "fog": 0.0035,
+  "bytes": 4159274,
+  "triangles": 95996
+}

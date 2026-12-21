@@ -5,19 +5,28 @@
 // Pipeline note for Blender: arenas and the fallback trainers here are built
 // from Three.js primitives so the game stays a no-build, offline app. Each
 // trainer then loads its Blender model, models/trainers/<id>.glb (built by
-// dev/blender/build_trainer.py), and swaps it in once it arrives; the joints
-// that model must expose are listed next to buildTrainer().
+// dev/blender/build_trainer.py, or build_person.py for the realistic people),
+// and swaps it in once it arrives; the joints that model must expose are
+// listed next to buildTrainer().
 import * as THREE from './vendor/three.min.js';
 import { GLTFLoader } from './vendor/GLTFLoader.min.js';
 import { SpriteCard } from './sprite-card.js';
-import { burst } from './effect-kit.js';
-import { dizzy, impact, moveEffect, SHAKE } from './move-effects.js';
+import { Particles } from './particles.js';
+import { Glow } from './glow.js';
+import { halfJoints } from './half-joints.js';
+import { dressTrainer } from './trainer-cloth.js';
+import { burst, charge, dust, ring, trail } from './effect-kit.js';
+import { ailment, dizzy, impact, LOOKS, moveStyle, SHAKE, travel } from './move-effects.js';
 import volcano from './arenas/volcano.js';
 import cave from './arenas/cave.js';
 import junglePhoto from './arenas/jungle-photo.js';
 import ocean from './arenas/ocean.js';
 import mountains from './arenas/mountains.js';
 import city from './arenas/city.js';
+import snow from './arenas/snow.js';
+import desert from './arenas/desert.js';
+import haunted from './arenas/haunted.js';
+import stadium from './arenas/stadium.js';
 
 // ---------------------------------------------------------------------------
 // Small helpers
@@ -565,6 +574,7 @@ registerArena(junglePhoto);   // the photo jungle takes the built-in jungle's pl
 registerArena(ocean);         // photo places built in Blender replace the built-in ones of the same id
 registerArena(mountains);
 registerArena(city);
+[snow, desert, haunted, stadium].forEach(registerArena);
 const listArenas = () => Object.values(ARENAS).map(({ id, name, icon, blurb, css }) => ({ id, name, icon, blurb, css }));
 
 // ---------------------------------------------------------------------------
@@ -807,9 +817,12 @@ const THROW = {
   bob:       [{ t: 0, v: 0 }, { t: 0.3, v: 0.04 }, { t: 0.5, v: -0.08 }, { t: 1.15, v: 0 }],
 };
 
+const ORDER = 1.05, WINCE = 0.45;   // seconds
+
 class Trainer {
   constructor(look, seed) {
     const built = buildTrainer(look);
+    this.look = look;
     this.root = built.root;
     this.j = built.joints;
     this.hipsY = this.j.hips.position.y;
@@ -817,6 +830,9 @@ class Trainer {
     this.phase = seed;
     this.cheer = 0;
     this.sad = 0;
+    this.order = 0;      // seconds left of pointing at the foe, calling a move
+    this.wince = 0;      // seconds left of flinching as their Pokemon is hit
+    this.bend = () => {};
     this.pendingModel = null;
     this.mixer = null;
     this.throwClip = null;
@@ -841,7 +857,15 @@ class Trainer {
       console.warn(`Kept the built-in trainer: the model has no ${missing.join(', ')}`);
       return;
     }
-    model.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = false; } });
+    model.traverse(o => {
+      if (!o.isMesh) return;
+      o.castShadow = true;
+      o.receiveShadow = false;
+      o.frustumCulled = false;                                      // a raised arm leaves the box it was measured in
+      if (o.material.alphaTest > 0) o.material.alphaToCoverage = true;   // soft edges on hair
+    });
+    this.bend = halfJoints(model);
+    dressTrainer(model, this.look);
     const old = [...this.root.children];
     this.root.clear();
     old.forEach(o => o.traverse(m => { m.geometry?.dispose(); m.material?.dispose(); }));
@@ -909,6 +933,22 @@ class Trainer {
       this.sad -= dt;
       if (!this.slumpClip) { torsoX = 0.35; j.head.rotation.x = 0.4; }
     }
+    // Calling a move: the arm shoots out at the foe and the shoulders follow.
+    if (this.order > 0) {
+      this.order -= dt;
+      const k = smooth(clamp((ORDER - this.order) / 0.16, 0, 1)) * smooth(clamp(this.order / 0.35, 0, 1));
+      shoulderR = lerp(shoulderR, -1.62, k);
+      elbowR = lerp(elbowR, -0.08, k);
+      torsoY -= 0.38 * k; torsoX += 0.1 * k;
+      j.head.rotation.y = lerp(j.head.rotation.y, 0.3, k);
+    }
+    if (this.wince > 0) {
+      this.wince -= dt;
+      const k = Math.sin(clamp(this.wince / WINCE, 0, 1) * Math.PI);
+      torsoX -= 0.16 * k; bob -= 0.03 * k;
+      shoulderL -= 0.9 * k; shoulderR -= 0.6 * k;
+      j.head.rotation.x += 0.12 * k;
+    }
     if (this.cheerClip) this.hold(this.cheerClip, this.cheer > 0);
     if (this.slumpClip) this.hold(this.slumpClip, this.sad > 0);
     j.shoulderR.rotation.x = shoulderR;
@@ -921,6 +961,7 @@ class Trainer {
     j.kneeL.rotation.x = kneeL;
     j.hips.position.y = this.hipsY + bob;
     this.mixer?.update(dt);   // a playing Throw clip overrides the joints it animates
+    this.bend();
   }
 }
 
@@ -1004,10 +1045,8 @@ const heightFor = img => {
 };
 
 class PokemonActor {
-  constructor(layer, scene, mirror, side) {
-    this.burst = document.createElement('div');
-    Object.assign(this.burst.style, { position: 'absolute', left: '0', top: '0', width: '10px', height: '10px', borderRadius: '50%', pointerEvents: 'none', display: 'none', transform: 'translate(-50%,-50%)' });
-    layer.appendChild(this.burst);
+  constructor(layer, scene, mirror, side, renderer) {
+    this.renderer = renderer;
     this.layer = layer;
     this.side = side;
     this.mirror = mirror;
@@ -1016,9 +1055,12 @@ class PokemonActor {
     this.scale = 0;
     this.rise = 0;
     this.squash = 1;     // below 1 shorter and wider, for a sprite landing
-    this.rot = 0;
+    this.rot = 0;        // degrees, leaning over
+    this.bend = 0;       // its body curling toward the foe (+) or away (-)
+    this.yaw = 0;        // radians, turning on the spot
     this.opacity = 1;
     this.filter = 'none';
+    this.status = null;  // 'burn', 'frozen'...: move-effects.js ailment()
     this.visible = false;
     this.worldH = 1.6;
     this.drop = 0;
@@ -1036,7 +1078,7 @@ class PokemonActor {
     this.pokemon = pokemon;
     this.card?.dispose();
     this.card = null;
-    this.ready = SpriteCard.load(pokemon.img).then(card => {
+    this.ready = SpriteCard.load(pokemon.img, this.renderer).then(card => {
       if (this.pokemon !== pokemon) return card.dispose();
       this.card = card;
       this.scene.add(card.root);
@@ -1068,7 +1110,7 @@ class PokemonActor {
     this.clock += dt;
     if (this.card) {
       // A sprite bounces gently on the spot while it waits.
-      const bob = Math.abs(Math.sin(this.clock * 2.6)) * 0.07 * s;
+      const bob = this.status === 'frozen' ? 0 : Math.abs(Math.sin(this.clock * (this.status === 'sleep' ? 0.9 : 2.6))) * 0.07 * s;
       this.rise += bob;
       this.card.follow(this, camera, this.worldH, this.drop, dt);
       this.rise -= bob;
@@ -1091,7 +1133,6 @@ class PokemonActor {
     this.top = fy - ph;
   }
   dispose() {
-    this.burst.remove();
     this.shadow.parent?.remove(this.shadow);
     this.card?.dispose();
   }
@@ -1121,12 +1162,6 @@ class Timeline {
 // ---------------------------------------------------------------------------
 // The battle scene
 // ---------------------------------------------------------------------------
-const TYPE_COLORS = {
-  fire: '#ff6b35', water: '#3b9ae1', grass: '#5dbe4a', electric: '#ffd93d', rock: '#a38c21', psychic: '#ff6eb4', ghost: '#7b62a3',
-  fighting: '#d03028', fairy: '#ee99ac', normal: '#c9c9c9', dragon: '#7038f8', ice: '#51c4d3', flying: '#9aa9fe', poison: '#a040a0',
-  ground: '#d4a03c', bug: '#9cb820', steel: '#60a1b8', dark: '#5a5366',
-};
-
 // Where everyone stands and where the camera sits, per phone orientation.
 // Player 1 is near the camera on the left, player 2 far away on the right,
 // standing off to the side so a big Pokemon in front of them does not hide them.
@@ -1135,19 +1170,24 @@ const LAYOUTS = {
   portrait: {
     1: { trainer: V(-1.6, 0, 3.9), spot: V(-1.25, 0, 1.2) },
     2: { trainer: V(3.7, 0, -5.9), spot: V(1.35, 0, -3.8) },
+    racks: { 1: V(0.95, 0, 0.7), 2: V(-0.95, 0, 0.7) },
     camera: { pos: V(0.1, 5.2, 10.8), look: V(0.05, 1.0, -2.4), fov: 55 },
   },
   // Sideways (how the game is played on a phone), the two trainers stand at the
-  // left and right edges of the clearing at the same distance from the camera,
-  // so they look the same size, and their Pokemon fight between them.
+  // left and right edges, near the camera and at the same distance from it, so
+  // they look the same size, and their Pokemon fight between and behind them.
+  // They face across the clearing (`face`), so the camera sees their faces.
   landscape: {
-    1: { trainer: V(-5.2, 0, 0.8), spot: V(-2.1, 0, 0.1) },
-    2: { trainer: V(5.4, 0, 0.8), spot: V(2.3, 0, -2.6) },
-    camera: { pos: V(0.4, 3.6, 9.4), look: V(0.2, 1.1, -1.8), fov: 40 },
+    1: { trainer: V(-4.15, 0, 2.7), spot: V(-2.0, 0, 0.0), face: V(2.4, 0, 3.1) },
+    2: { trainer: V(4.45, 0, 2.7), spot: V(2.3, 0, -2.6), face: V(-2.0, 0, 3.1) },
+    racks: { 1: V(0.9, 0, -0.9), 2: V(-0.9, 0, -0.9) },
+    camera: { pos: V(0.4, 2.75, 9.7), look: V(0.2, 1.75, -1.8), fov: 40 },
   },
 };
 
 const LANDSCAPE_ASPECT = 2.1; // the width/height the landscape camera pose is framed for
+
+const EXPOSURE = 1.05;
 
 class BattleScene {
   // insetLeft: how many pixels the game's buttons cover at the left edge when
@@ -1166,6 +1206,12 @@ class BattleScene {
     this.tmpA = new THREE.Vector3();
     this.tmpB = new THREE.Vector3();
     this.effects = [];
+    this.stop = 0;                                    // seconds everything holds still, at the moment a hit lands
+    this.pace = 1;                                    // below 1 plays in slow motion
+    this.push = { at: new THREE.Vector3(), k: 0 };    // the camera leaning in on something
+    this.zoom = 0;                                    // degrees the view tightens on a hit
+    this.dim = 0;                                     // how far the daylight drops while a big move gathers
+    this.sick = 0;
 
     const canvas = document.createElement('canvas');
     Object.assign(canvas.style, { position: 'absolute', inset: '0', width: '100%', height: '100%', display: 'block' });
@@ -1178,21 +1224,33 @@ class BattleScene {
       canvas.remove();
       throw new Error('This browser could not start 3D graphics (WebGL): ' + err.message);
     }
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    this.sharpness = Math.min(window.devicePixelRatio || 1, 2);
+    renderer.setPixelRatio(this.sharpness);
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.05;
+    renderer.toneMappingExposure = EXPOSURE;
     this.renderer = renderer;
+    this.halo = new Glow(renderer);
 
     this.layer = document.createElement('div');
     Object.assign(this.layer.style, { position: 'absolute', inset: '0', overflow: 'hidden', pointerEvents: 'none' });
     container.appendChild(this.layer);
+    // Dark edges that close in on a heavy hit.
+    this.edges = document.createElement('div');
+    Object.assign(this.edges.style, { position: 'absolute', inset: '0', opacity: '0', background: 'radial-gradient(ellipse at center, transparent 45%, rgba(0,0,0,0.75) 100%)' });
+    this.layer.appendChild(this.edges);
 
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(50, 1, 0.1, 1000);
     // What the move effects (move-effects.js) draw with.
-    this.fx = { scene: this.scene, camera: this.camera, timeline: this.timeline, effects: this.effects };
+    this.specks = new Particles(this.scene);
+    this.fx = {
+      scene: this.scene, camera: this.camera, timeline: this.timeline, effects: this.effects, particles: this.specks,
+      shake: amount => { this.shake = Math.max(this.shake, amount); },
+      flash: (...how) => this.flash(...how),
+    };
+    this.scene.userData.fighters = {};   // the Stadium's big screen shows them
     const rng = mulberry32(seed * 7919 + arena.length);
     this.arena = ARENAS[arena].build(this.scene, rng);
     // Photo arenas load for a moment and hand back a `ready` promise: keep the
@@ -1225,8 +1283,8 @@ class BattleScene {
     });
 
     this.actors = {
-      2: new PokemonActor(this.layer, this.scene, false, 2),
-      1: new PokemonActor(this.layer, this.scene, true, 1),
+      2: new PokemonActor(this.layer, this.scene, false, 2, renderer),
+      1: new PokemonActor(this.layer, this.scene, true, 1, renderer),
     };
 
     this.flashLight = new THREE.PointLight('#ffffff', 0, 12, 1.5);
@@ -1253,6 +1311,7 @@ class BattleScene {
     const w = this.container.clientWidth || 1, h = this.container.clientHeight || 1;
     this.width = w; this.height = h;
     this.renderer.setSize(w, h, false);
+    this.halo.resize(this.canvas.width, this.canvas.height);
     // Sideways, the battle is framed in the open area right of the buttons
     // (fw wide), and the scenery carries on behind the buttons.
     const inset = w > h ? Math.min(this.insetLeft(), w * 0.4) : 0;
@@ -1266,9 +1325,9 @@ class BattleScene {
       [1, 2].forEach(side => {
         const other = side === 1 ? 2 : 1;
         this.trainers[side].root.position.copy(layout[side].trainer);
-        this.trainers[side].root.lookAt(layout[other].spot.x, 0, layout[other].spot.z);
+        this.trainers[side].root.lookAt(layout[side].face ?? layout[other].spot);
         this.actors[side].pos.copy(layout[side].spot);
-        this.racks[side].position.copy(layout[side].trainer).add(new THREE.Vector3(side === 1 ? 0.95 : -0.95, 0, 0.7));
+        this.racks[side].position.copy(layout[side].trainer).add(layout.racks[side]);
       });
     }
     const pose = layout.camera;
@@ -1304,8 +1363,11 @@ class BattleScene {
   step() {
     const now = performance.now();
     // A slow phone or a paused tab skips ahead instead of playing in slow motion.
-    const dt = Math.min((now - this.lastTime) / 1000, 0.1);
+    const real = Math.min((now - this.lastTime) / 1000, 0.1);
     this.lastTime = now;
+    this.keepUp(real);
+    this.stop = Math.max(0, this.stop - real);
+    const dt = real * (this.stop > 0 ? 0.04 : this.pace);
     this.elapsed += dt;
     const t = this.elapsed;
     this.timeline.update(dt);
@@ -1313,32 +1375,91 @@ class BattleScene {
     this.trainers[1].update(dt, t);
     this.trainers[2].update(dt, t);
     for (let i = this.effects.length - 1; i >= 0; i--) if (this.effects[i](dt) === false) this.effects.splice(i, 1);
-
-    // Camera: ease toward the orientation pose, add the intro pull-in and hit shake.
-    const k = 1 - Math.pow(0.001, dt);
-    this.pose.pos.lerp(this.targetPose.pos, k);
-    this.pose.look.lerp(this.targetPose.look, k);
-    this.pose.fov = lerp(this.pose.fov, this.targetPose.fov, k);
-    const intro = 1 - this.introK;
-    this.camera.position.copy(this.pose.pos);
-    this.camera.position.y += intro * 2.2;
-    this.camera.position.z += intro * 5;
-    this.camera.position.x -= intro * 1.5;
-    if (this.shake > 0) {
-      this.shake = Math.max(0, this.shake - dt * 2.2);
-      const a = this.shake * this.shake * 0.35;
-      this.camera.position.x += (Math.random() - 0.5) * a;
-      this.camera.position.y += (Math.random() - 0.5) * a;
-    }
-    this.camera.fov = this.pose.fov;
-    this.camera.updateProjectionMatrix();
-    this.camera.lookAt(this.pose.look);
-    this.camera.updateMatrixWorld();
+    this.ail(dt);
+    this.aim(real, t);
 
     this.scene.userData.shake = this.shake;   // places like the City let their crowd react
-    this.renderer.render(this.scene, this.camera);
+    this.renderer.toneMappingExposure = EXPOSURE * (1 - this.dim * 0.55);
+    this.specks.update(dt, this.canvas.height);
+    // The Pokemon turn to the camera first, so they are drawn where it is now.
     this.actors[2].update(this.camera, this.width, this.height, this.tmpA, this.tmpB, dt);
     this.actors[1].update(this.camera, this.width, this.height, this.tmpA, this.tmpB, dt);
+    this.renderer.render(this.scene, this.camera);
+    if (this.specks.glowing) this.halo.render(this.scene, this.camera);
+  }
+
+  // Ease toward the orientation's pose, then add on top: the opening pull-in, a
+  // slow hand-held drift, leaning in on the action, the punch and shake of a hit.
+  aim(dt, t) {
+    const k = 1 - Math.pow(0.001, dt), cam = this.camera, { pose, push } = this;
+    pose.pos.lerp(this.targetPose.pos, k);
+    pose.look.lerp(this.targetPose.look, k);
+    pose.fov = lerp(pose.fov, this.targetPose.fov, k);
+    const intro = 1 - this.introK;
+    cam.position.copy(pose.pos);
+    cam.position.x += Math.sin(t * 0.31) * 0.12 - intro * 1.5;
+    cam.position.y += Math.sin(t * 0.43 + 1) * 0.05 + intro * 2.2;
+    cam.position.z += intro * 5;
+    cam.position.lerp(push.at, push.k * 0.3);
+    const look = this.look ??= new THREE.Vector3();
+    look.copy(pose.look).lerp(push.at, push.k * 0.55);
+    this.zoom *= Math.pow(0.0008, dt);
+    this.shake = Math.max(0, this.shake - dt * 2.2);
+    const a = this.shake * this.shake * 0.16, s = t * 60;
+    cam.position.x += (Math.sin(s * 0.83) + Math.sin(s * 1.31 + 2)) * a * 0.6;
+    cam.position.y += (Math.sin(s * 0.97 + 1) + Math.sin(s * 1.47)) * a * 0.6;
+    cam.fov = pose.fov - this.zoom;
+    cam.updateProjectionMatrix();
+    cam.lookAt(look);
+    cam.rotateZ(Math.sin(s * 0.71) * a * 0.035);
+    cam.updateMatrixWorld();
+  }
+
+  // Lean the camera in on a spot (`much` 0-1), hold, and ease back.
+  leanIn(at, much, arrive = 0.25, hold = 0.4, leave = 0.6) {
+    const from = this.push.k, was = this.push.at.clone(), turn = this.leaning = {};
+    return this.timeline.tween(arrive, k => {
+      if (this.leaning !== turn) return;
+      this.push.k = lerp(from, much, k);
+      this.push.at.lerpVectors(from > 0.02 ? was : at, at, k);
+    }, easeInOutCubic).then(() => this.timeline.wait(hold)).then(() => this.timeline.tween(leave, k => {
+      if (this.leaning === turn) this.push.k = much * (1 - k);
+    }, easeInOutCubic));
+  }
+
+  // Darken the day while a big move gathers, so it lights the place itself.
+  gather(much, time) {
+    this.timeline.tween(time, k => { this.dim = much * Math.min(1, k * 4) * (k > 0.7 ? (1 - k) / 0.3 : 1); }).then(() => { this.dim = 0; });
+  }
+
+  // Burns smoke, poison drips... for as long as they last.
+  ail(dt) {
+    this.sick -= dt;
+    if (this.sick > 0) return;
+    this.sick = 0.11;
+    [1, 2].forEach(side => {
+      const a = this.actors[side];
+      if (!a.status || !a.visible || a.scale < 0.9) return;
+      const tall = heightFor(a.pokemon?.img);
+      ailment(this.fx, a.status, this.tmpA.copy(a.pos).add(a.offset).setY(a.rise + tall * 0.5), tall);
+    });
+  }
+
+  // On a phone that cannot keep up, draw a little coarser, step by step,
+  // rather than let the battle stutter: first sharpness, then the halos.
+  keepUp(real) {
+    if (this.introK < 1 || document.hidden) return;
+    this.pacer = (this.pacer || []).concat(real);
+    if (this.pacer.length < 90) return;
+    const usual = this.pacer.sort((a, b) => a - b)[45];
+    this.pacer = [];
+    if (usual < 1 / 32) return;
+    if (this.sharpness > 1.3) this.sharpness = 1.25;
+    else if (this.halo.enabled) this.halo.enabled = false;
+    else if (this.sharpness > 0.9) this.sharpness = 0.85;
+    else return;
+    this.renderer.setPixelRatio(this.sharpness);
+    this.resize();
   }
 
   enqueue(side, fn) {
@@ -1363,32 +1484,7 @@ class BattleScene {
   }
 
   particles(position, color, count = 40, speed = 4, life = 0.7, gravity = 6) {
-    const pos = new Float32Array(count * 3);
-    const vel = [];
-    for (let i = 0; i < count; i++) {
-      pos[i * 3] = position.x; pos[i * 3 + 1] = position.y + 0.2; pos[i * 3 + 2] = position.z;
-      const a = Math.random() * Math.PI * 2, b = Math.random() * Math.PI - Math.PI / 2;
-      const sp = speed * (0.4 + Math.random());
-      vel.push(new THREE.Vector3(Math.cos(a) * Math.cos(b) * sp, Math.abs(Math.sin(b)) * sp + speed * 0.5, Math.sin(a) * Math.cos(b) * sp));
-    }
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    const mat = new THREE.PointsMaterial({ map: SOFT_DOT(), color, size: 0.28, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
-    const points = new THREE.Points(geo, mat);
-    this.scene.add(points);
-    let age = 0;
-    this.effects.push(dt => {
-      age += dt;
-      const arr = geo.attributes.position.array;
-      for (let i = 0; i < count; i++) {
-        vel[i].y -= gravity * dt;
-        arr[i * 3] += vel[i].x * dt; arr[i * 3 + 1] += vel[i].y * dt; arr[i * 3 + 2] += vel[i].z * dt;
-        if (arr[i * 3 + 1] < 0.02) { arr[i * 3 + 1] = 0.02; vel[i].y *= -0.3; vel[i].x *= 0.7; vel[i].z *= 0.7; }
-      }
-      geo.attributes.position.needsUpdate = true;
-      mat.opacity = clamp(1 - age / life, 0, 1);
-      if (age >= life) { this.scene.remove(points); geo.dispose(); mat.dispose(); return false; }
-    });
+    burst(this.fx, this.tmpB.copy(position).setY(position.y + 0.2), { color, count, speed: speed * 1.4, up: 0.5, life: life * 1.2, gravity, drag: 0.8, size: 0.3, grow: 0.4 });
   }
 
   // Throw a pokeball from the trainer and let the Pokemon out of it.
@@ -1398,8 +1494,8 @@ class BattleScene {
       const trainer = this.trainers[side];
       const actor = this.actors[side];
       const spot = this.layout[side].spot;
-      actor.visible = false; actor.scale = 0; actor.rise = 0; actor.rot = 0; actor.opacity = 1; actor.offset.set(0, 0, 0); actor.filter = 'none';
-      const loading = actor.set(pokemon);
+      actor.visible = false; actor.scale = 0; actor.rise = 0; actor.rot = actor.bend = actor.yaw = 0; actor.opacity = 1; actor.offset.set(0, 0, 0); actor.filter = 'none'; actor.status = null;
+      const loading = actor.set(pokemon).then(() => { this.scene.userData.fighters[side] = actor.card && { canvas: actor.card.canvas, box: actor.card.box }; });
 
       const ball = makePokeball();
       const lid = ball.userData.lid;
@@ -1424,6 +1520,7 @@ class BattleScene {
         ball.position.y = lerp(start.y, land.y, k) + (peak - Math.max(start.y, land.y)) * 4 * k * (1 - k);
         ball.rotation.x = -k * 9;
       });
+      dust(this.fx, land, { count: 6, speed: 1.2, size: 0.35 });
       await this.timeline.tween(0.3, k => {
         ball.position.y = r + 0.45 * 4 * k * (1 - k);
         ball.position.z = land.z + k * 0.15;
@@ -1437,6 +1534,8 @@ class BattleScene {
       window.Sounds?.play('ball-open');
       this.flash(ball.position, '#ffffff', 4, 0.6);
       this.particles(ball.position, '#fff7c2', 46, 3.5, 0.8, 5);
+      burst(this.fx, ball.position, { color: '#ffffff', end: '#ffd86b', count: 26, speed: 7, up: 0.8, life: 0.4, size: 0.4, grow: 0.2, cell: 'spark', spin: 6 });
+      ring(this.fx, V(spot.x, 0.06, spot.z), { color: '#fff3b8', to: 2.6, duration: 0.5 });
       actor.visible = true;
       actor.pos.copy(spot);
       await this.timeline.tween(0.55, k => {
@@ -1445,7 +1544,10 @@ class BattleScene {
         actor.filter = k < 1 ? `brightness(${1 + (1 - k) * 8}) saturate(${k})` : 'none';
       });
       actor.scale = 1; actor.rise = 0; actor.filter = 'none';
-      // A sprite lands with a squash and springs back up.
+      // It lands with a squash and springs back up; a big one shakes the ground.
+      const weight = heightFor(pokemon.img) / KNEE;
+      dust(this.fx, spot, { count: 8 + Math.round(weight * 8), speed: 1.6 + weight * 1.4 });
+      if (weight > 0.8) this.fx.shake(0.55 * weight);
       this.timeline.tween(0.4, k => { actor.squash = 1 - Math.sin(k * Math.PI) * 0.2 * (1 - k); }).then(() => { actor.squash = 1; });
       this.timeline.tween(0.25, k => { lid.rotation.x = -(1 - k) * 2.1; })
         .then(() => this.timeline.tween(0.35, k => { const s = 1 - k; ball.scale.setScalar(Math.max(s, 0.001)); ball.position.y = r + k * 0.6; }))
@@ -1468,93 +1570,166 @@ class BattleScene {
     });
   }
 
-  // A healing or stat-raising move: sparkles rise around the Pokemon itself.
+  // A healing or stat-raising move: light spirals up around the Pokemon itself.
   buff(side, color) {
     return this.enqueue(side, async () => {
       const actor = this.actors[side];
       if (!actor.visible) return;
-      const spot = this.layout[side].spot;
+      const spot = this.layout[side].spot, tall = heightFor(actor.pokemon?.img);
+      this.trainers[side].order = ORDER;
       this.flash(spot, color, 1.5, 0.7);
+      ring(this.fx, V(spot.x, 0.06, spot.z), { color, from: 2.2, to: 0.6, duration: 0.6 });
       this.timeline.tween(0.7, k => { actor.rise = Math.sin(k * Math.PI) * 0.35; actor.filter = `brightness(${1 + Math.sin(k * Math.PI) * 0.8})`; })
         .then(() => { actor.rise = 0; actor.filter = 'none'; });
-      for (let i = 0; i < 4; i++) {
-        this.particles(spot.clone().add(new THREE.Vector3((Math.random() - 0.5) * 1.4, 0.2 + Math.random() * 0.6, (Math.random() - 0.5) * 1.4)), color, 14, 1.6, 0.9, -2.5);
-        await this.timeline.wait(0.12);
-      }
+      let turn = 0;
+      await this.timeline.tween(0.55, k => {
+        for (let i = 0; i < 3; i++) {
+          turn += 0.7;
+          const r = 0.5 + tall * 0.28;
+          this.specks.add.emit(V(spot.x + Math.cos(turn) * r, k * tall, spot.z + Math.sin(turn) * r), V(0, 1.6, 0), { color: '#ffffff', end: color, size: 0.34, grow: 0.3, life: 0.7, cell: i ? 'dot' : 'star', spin: 3 });
+        }
+      });
     });
   }
 
-  // The attacker lunges and its move's own effect (move-effects.js) flies at
-  // the other side. The game says how it ends: 'hit' bursts on the target,
-  // 'dodge' sees the target hop aside as it passes, 'miss' sails wide.
-  attack(side, type, kind = 'attack', result = 'hit') {
+  // One Pokemon goes for the other. The game says how it ends: 'hit' lands,
+  // 'dodge' sees the target hop aside as it passes, 'miss' goes wide. `move`
+  // ({ name, power, crit, effect }) decides how it looks and how hard it lands.
+  // The promise resolves the moment it arrives, so the game can take the health
+  // off right then; getting back to its place carries on after that.
+  attack(side, type, kind = 'attack', result = 'hit', move = {}) {
     const other = side === 1 ? 2 : 1;
-    const color = TYPE_COLORS[type] || TYPE_COLORS.normal;
     if (kind === 'heal') return this.buff(side, '#6ee86e');
     if (kind === 'boost') return this.buff(side, '#ffb347');
-    this.lastHitColor = color;
+    const power = clamp((move.power ?? 85) / 85, 0.6, 1.7) * (move.crit ? 1.15 : 1);
+    const big = power > 1.2 || move.crit || move.effect > 1;
+    const style = moveStyle(move);
     return this.enqueue(side, async () => {
       const actor = this.actors[side];
       if (!actor.visible) return;
-      const dir = this.layout[other].spot.clone().sub(this.layout[side].spot).normalize();
-      this.timeline.tween(0.42, k => {
-        const lunge = k < 0.4 ? easeOutCubic(k / 0.4) : 1 - easeInOutCubic((k - 0.4) / 0.6);
-        actor.offset.copy(dir).multiplyScalar(lunge * 0.9);
-        actor.rise = lunge * 0.3;
-      }).then(() => { actor.offset.set(0, 0, 0); actor.rise = 0; });
-
+      const home = this.layout[side].spot, foe = this.layout[other].spot;
+      const dir = foe.clone().sub(home).normalize(), wide = new THREE.Vector3(-dir.z, 0, dir.x);
       const chest = s => Math.min(heightFor(this.actors[s].pokemon?.img) * 0.45, 1.5);
-      const from = this.layout[side].spot.clone().add(new THREE.Vector3(0, chest(side), 0)).add(dir.clone().multiplyScalar(0.6));
-      const to = this.layout[other].spot.clone().add(new THREE.Vector3(0, chest(other), 0));
-      const aim = result === 'miss' ? to.clone().add(dir.clone().multiplyScalar(4)).add(new THREE.Vector3(-dir.z, 1.2, dir.x).multiplyScalar(1.5)) : to;
-      if (result === 'dodge') this.timeline.wait(0.15).then(() => this.hopAside(other, dir));
-      await this.timeline.wait(0.12);
-      await moveEffect(type)(this.fx, from, aim);
-      if (result !== 'hit') return;
-      this.flash(to, color, 2.5, 0.45);
-      impact(this.fx, type, to);
-      this.shake = Math.max(this.shake, SHAKE[type] ?? 1);
+      const to = foe.clone().setY(chest(other));
+      this.trainers[side].order = ORDER;
+      const turn = side === 1 ? 1 : -1;
+      const settle = (from, time = 0.4) => this.timeline.tween(time, k => {
+        actor.offset.copy(from).multiplyScalar(1 - k);
+        actor.bend = 0.28 * (1 - k); actor.yaw = turn * -0.3 * (1 - k);
+        actor.rise = Math.sin(k * Math.PI) * 0.35;
+      }, easeInOutCubic).then(() => { actor.offset.set(0, 0, 0); actor.rise = actor.bend = actor.yaw = 0; });
+
+      // Wind up: sink back on its heels, gathering strength.
+      if (big && style !== 'dash') this.gather(0.75, 1.1);
+      this.leanIn(this.tmpB.lerpVectors(home, foe, style === 'dash' ? 0.6 : 0.5).setY(1.2).clone(), big ? 0.42 : 0.2, 0.3, 0.45, 0.6);
+      await this.timeline.tween(style === 'dash' ? 0.2 : 0.17, k => {
+        actor.offset.copy(dir).multiplyScalar(-0.35 * k);
+        actor.squash = 1 - 0.14 * k;
+        actor.bend = -0.2 * k;
+        actor.yaw = turn * 0.18 * k;
+      }, easeOutCubic);
+      actor.squash = 1;
+
+      if (style === 'dash') {
+        await this.dash(actor, type, dir, wide, home, foe, power, result, other);
+        if (result === 'hit') this.land(type, to, power, style, big);
+        settle(actor.offset.clone(), result === 'hit' ? 0.45 : 0.55);
+        return;
+      }
+      // Let it go: a lunge as it leaves, then the attack flies on its own.
+      this.timeline.tween(0.36, k => {
+        const lunge = k < 0.3 ? easeOutCubic(k / 0.3) : 1 - easeInOutCubic((k - 0.3) / 0.7);
+        actor.offset.copy(dir).multiplyScalar(lunge * 0.75);
+        actor.rise = lunge * 0.22;
+        actor.bend = -0.2 * (1 - Math.min(1, k / 0.2)) + lunge * 0.32;
+        actor.yaw = turn * (0.18 * (1 - Math.min(1, k / 0.2)) - lunge * 0.3);
+      }).then(() => { actor.offset.set(0, 0, 0); actor.rise = actor.bend = actor.yaw = 0; });
+      const from = home.clone().addScaledVector(dir, 0.8).setY(chest(side));
+      const past = result === 'hit' ? to : result === 'dodge' ? to.clone().addScaledVector(dir, 1.5) : to.clone().addScaledVector(dir, 4).add(new THREE.Vector3(-dir.z, 1.2, dir.x).multiplyScalar(1.5));
+      if (result === 'dodge') this.timeline.wait(style === 'beam' || style === 'bolt' ? 0.3 : 0.1).then(() => this.hopAside(other, dir));
+      await travel(this.fx, type, style, from, past, power);
+      if (result === 'hit') this.land(type, to, power, style, big);
     });
+  }
+
+  // Run at the foe, fast enough to leave streaks and dust behind.
+  async dash(actor, type, dir, wide, home, foe, power, result, other) {
+    const look = LOOKS[type] || LOOKS.normal, tall = heightFor(actor.pokemon?.img);
+    const reach = home.distanceTo(foe) - 1.0;
+    const aside = result === 'hit' ? 0 : 1.5;
+    const start = actor.offset.clone();
+    const end = dir.clone().multiplyScalar(result === 'hit' ? reach : reach + 1.6).addScaledVector(wide, aside);
+    const body = V();
+    const stop = trail(this.fx, () => body.copy(actor.pos).add(actor.offset).setY(tall * (0.15 + Math.random() * 0.55)), { color: look.core, end: look.main, size: 0.45, grow: 0.2, life: 0.32, every: 0.007, spread: 0.3, rise: 0, cell: look.cell === 'leaf' || look.cell === 'feather' ? look.cell : 'dot' });
+    dust(this.fx, home, { count: 10, speed: 2 });
+    if (result === 'dodge') this.timeline.wait(0.04).then(() => this.hopAside(other, dir));
+    let puff = 0;
+    await this.timeline.tween(0.24, k => {
+      actor.offset.lerpVectors(start, end, k);
+      actor.rise = Math.sin(k * Math.PI) * 0.28;
+      actor.bend = 0.28 * k;
+      actor.yaw = (actor.side === 1 ? -0.3 : 0.3) * k;
+      if (k - puff > 0.2) { puff = k; dust(this.fx, body.copy(actor.pos).add(actor.offset), { count: 4, speed: 1.2, size: 0.45 }); }
+    }, easeInQuad);
+    stop();
+  }
+
+  // Contact: everything holds for a heartbeat, then the blow goes through.
+  land(type, at, power, style, big) {
+    this.lastHit = { type, power };
+    this.flash(at, (LOOKS[type] || LOOKS.normal).main, 2 + power * 1.5, 0.45);
+    impact(this.fx, type, at, { power, style, big });
+    this.fx.shake((SHAKE[type] ?? 1) * (0.7 + power * 0.45));
+    this.stop = Math.max(this.stop, big ? 0.13 : 0.06);
+    this.zoom = Math.max(this.zoom, power * (big ? 4 : 2));
+    if (big) this.timeline.tween(0.55, k => { this.edges.style.opacity = String((1 - k) * 0.9); });
   }
 
   // A dodge: the Pokemon springs sideways out of the attack's way and back.
   hopAside(side, dir) {
     const actor = this.actors[side];
     if (!actor.visible) return;
-    const aside = new THREE.Vector3(-dir.z, 0, dir.x).multiplyScalar(side === 1 ? 1.3 : -1.3);
-    burst(this.fx, this.layout[side].spot.clone().add(new THREE.Vector3(0, 0.1, 0)), { color: '#e8e0d0', count: 10, speed: 1.5, life: 0.5, size: 0.4, gravity: 1 });
+    const aside = new THREE.Vector3(-dir.z, 0, dir.x).multiplyScalar(side === 1 ? 1.4 : -1.4);
+    dust(this.fx, this.layout[side].spot, { count: 10, speed: 1.6, size: 0.5 });
     return this.timeline.tween(0.55, k => {
       const out = k < 0.35 ? easeOutCubic(k / 0.35) : 1 - easeInOutCubic((k - 0.35) / 0.65);
       actor.offset.copy(aside).multiplyScalar(out);
-      actor.rise = Math.sin(Math.min(k / 0.35, 1) * Math.PI) * 0.4;
-    }).then(() => { actor.offset.set(0, 0, 0); actor.rise = 0; });
+      actor.rise = Math.sin(Math.min(k / 0.35, 1) * Math.PI) * 0.5;
+      actor.rot = Math.sin(k * Math.PI) * (side === 1 ? -9 : 9);
+    }).then(() => { actor.offset.set(0, 0, 0); actor.rise = 0; actor.rot = 0; });
   }
 
-  // The Pokemon on this side takes the hit: flinch, flash, shake.
-  hit(side) {
+  // The Pokemon on this side takes the hit: thrown back as hard as it was hit
+  // (the attack that just landed, unless told), then shakes it off.
+  hit(side, { power = this.lastHit?.power ?? 1 } = {}) {
     return this.enqueue(side, async () => {
       const actor = this.actors[side];
       if (!actor.visible) return;
-      const color = this.lastHitColor || '#ffffff';
-      const b = actor.burst;
-      b.style.background = `radial-gradient(circle, ${color} 0%, ${color}aa 40%, transparent 70%)`;
-      b.style.display = 'block';
+      this.trainers[side].wince = WINCE;
       const away = this.layout[side].spot.clone().sub(this.layout[side === 1 ? 2 : 1].spot).normalize();
-      await this.timeline.tween(0.45, k => {
-        const f = 1 - k;
-        actor.offset.copy(away).multiplyScalar(Math.sin(k * Math.PI) * 0.35 + Math.sin(k * 60) * 0.08 * f);
-        actor.filter = k < 0.25 ? 'brightness(3) contrast(1.4)' : 'none';
-        actor.opacity = k < 0.25 ? 0.7 + Math.sin(k * 80) * 0.3 : 1;
-        if (actor.center) {
-          const size = 40 + k * 260;
-          b.style.width = b.style.height = size + 'px';
-          b.style.opacity = f;
-          b.style.transform = `translate(${actor.center.x - size / 2}px, ${actor.center.y - size / 2}px)`;
-        }
+      const lean = (actor.mirror ? -1 : 1) * 13 * power;
+      let slid = false;
+      await this.timeline.tween(0.42 + power * 0.12, k => {
+        const back = k < 0.22 ? easeOutCubic(k / 0.22) : 1 - easeInOutCubic((k - 0.22) / 0.78);
+        actor.offset.copy(away).multiplyScalar(back * 0.75 * power);
+        actor.offset.x += Math.sin(k * 55) * 0.07 * (1 - k);
+        actor.rise = Math.sin(Math.min(k / 0.3, 1) * Math.PI) * 0.22 * power;
+        actor.rot = back * lean;
+        actor.bend = -0.42 * power * back + Math.sin(k * 26) * 0.05 * (1 - k);
+        actor.yaw = back * 0.35 * (side === 1 ? 1 : -1);
+        actor.squash = 1 - Math.sin(Math.min(k / 0.25, 1) * Math.PI) * 0.16;
+        actor.filter = k < 0.16 ? 'brightness(4)' : k < 0.34 ? 'sepia(1)' : 'none';
+        if (!slid && k > 0.3 && power > 1) { slid = true; dust(this.fx, this.tmpB.copy(actor.pos).add(actor.offset), { count: 8, speed: 1.5, size: 0.5 }); }
       });
-      b.style.display = 'none';
-      actor.offset.set(0, 0, 0); actor.filter = 'none'; actor.opacity = 1;
+      actor.offset.set(0, 0, 0); actor.filter = 'none'; actor.rise = actor.rot = actor.bend = actor.yaw = 0; actor.squash = 1;
     });
+  }
+
+  // What ails the Pokemon on this side ('burn', 'poison', 'paralysis', 'frozen',
+  // 'sleep', or nothing): shown on it for as long as it lasts.
+  ailing(side, status) {
+    if (!this.actors[side]) return;
+    this.actors[side].status = status || null;
   }
 
   // Knocked out: the Pokemon collapses and fades, the trainer slumps.
@@ -1565,15 +1740,21 @@ class BattleScene {
       const actor = this.actors[side];
       if (!actor.visible) return;
       const spot = this.layout[side].spot;
-      burst(this.fx, spot.clone().add(new THREE.Vector3(0, 0.1, 0)), { color: '#d8ccb8', count: 16, speed: 1.8, life: 0.8, size: 0.55, gravity: 0.8 });
+      actor.status = null;
+      // The last blow plays in slow motion with the camera leaning in.
+      this.pace = 0.4;
+      this.leanIn(spot.clone().setY(1), 0.5, 0.18, 0.5, 0.7);
+      this.timeline.wait(0.3).then(() => { this.pace = 1; });
+      this.timeline.wait(0.45).then(() => { dust(this.fx, spot, { count: 18, speed: 2.4 }); this.fx.shake(0.7); });
       dizzy(this.fx, spot.clone().add(new THREE.Vector3(0, heightFor(actor.pokemon?.img) * 0.8, 0)));
       await this.timeline.tween(0.85, k => {
         actor.rise = -k * k * 0.9;
         actor.rot = (actor.mirror ? -1 : 1) * k * 22;
+        actor.bend = -0.5 * k;
         actor.opacity = 1 - easeInQuad(k);
         actor.filter = `saturate(${1 - k}) brightness(${1 - k * 0.5})`;
       });
-      actor.visible = false; actor.scale = 0; actor.rise = 0; actor.rot = 0; actor.opacity = 1; actor.filter = 'none';
+      actor.visible = false; actor.scale = 0; actor.rise = 0; actor.rot = 0; actor.bend = 0; actor.opacity = 1; actor.filter = 'none';
     });
   }
 
@@ -1585,6 +1766,7 @@ class BattleScene {
       this.flash(actor.pos, '#da70d6', 2, 0.6);
       await this.timeline.tween(0.25, k => { actor.filter = `brightness(${1 + k * 6})`; });
       await actor.set(pokemon);
+      this.scene.userData.fighters[side] = actor.card && { canvas: actor.card.canvas, box: actor.card.box };
       await this.timeline.tween(0.35, k => { actor.filter = `brightness(${1 + (1 - k) * 6})`; });
       actor.filter = 'none';
     });
@@ -1633,6 +1815,7 @@ class BattleScene {
   // The last Pokemon has fallen: a golden trophy rises by the winner, who cheers.
   award(side) {
     this.celebrate(side);
+    this.leanIn(this.layout[side].trainer.clone().lerp(this.layout[side].spot, 0.3).setY(1.2), 0.75, 1.4, 30, 1);
     if (!props3d.trophy) return;
     const trophy = propCopy('trophy');
     const at = this.layout[side].trainer.clone().lerp(this.layout[side].spot, 0.45);
@@ -1674,6 +1857,7 @@ class BattleScene {
       const mats = Array.isArray(obj.material) ? obj.material : obj.material ? [obj.material] : [];
       mats.forEach(m => { Object.values(m).forEach(v => { if (v && v.isTexture) v.dispose(); }); m.dispose(); });
     });
+    this.halo.dispose();
     this.renderer.dispose();
     // Phones allow only a handful of live 3D contexts; free this one now
     // rather than whenever the browser gets round to it.

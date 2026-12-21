@@ -1,0 +1,21 @@
+{
+  "id": "snow",
+  "scene": "scene.glb",
+  "sky": {
+    "background": "sky.jpg",
+    "light": "light.hdr",
+    "sun": [
+      0.7144,
+      0.4794,
+      0.5097
+    ]
+  },
+  "patch": {
+    "color": "patch/color.jpg",
+    "normal": "patch/normal.jpg",
+    "roughness": "patch/roughness.jpg"
+  },
+  "fog": 0.006,
+  "bytes": 3364278,
+  "triangles": 81352
+}

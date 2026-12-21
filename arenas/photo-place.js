@@ -5,7 +5,8 @@
 // lists the files. Each place file (arenas/<id>.js) passes its name and look
 // here, plus an optional `animate` for what moves (water, lava, glints).
 // look: sun and sky light colours and strengths, fog, and `tint`, colours that
-// darken or warm a scanned material by its Blender name.
+// darken or warm a scanned material by its Blender name; `sunFrom` [x, y, z] moves
+// the main light, `skyTint` colours the sky photo, `ring` colours the battle circle's line.
 // Loading takes a moment, so build() returns a `ready` promise the engine waits on.
 import * as THREE from '../vendor/three.min.js';
 import { GLTFLoader } from '../vendor/GLTFLoader.min.js';
@@ -56,8 +57,11 @@ function radialAlpha(size, inner) {
   return new THREE.CanvasTexture(c);
 }
 
+// A look's colour: '#hex', or ['#hex', gain] to brighten a scan that came out dark.
+const paint = c => (Array.isArray(c) ? new THREE.Color(c[0]).multiplyScalar(c[1]) : new THREE.Color(c ?? '#ffffff'));
+
 // The battle circle: a softly edged disc of its own ground texture, and a faint ring.
-async function battleCircle(base, patch, scene, repeat) {
+async function battleCircle(base, patch, scene, repeat, look) {
   const tex = new THREE.TextureLoader();
   const load = async (rel, color) => {
     const t = await tex.loadAsync(base + rel);
@@ -69,13 +73,13 @@ async function battleCircle(base, patch, scene, repeat) {
   };
   const [map, normalMap, roughnessMap] = await Promise.all([load(patch.color, true), load(patch.normal), load(patch.roughness)]);
   const disc = new THREE.Mesh(new THREE.CircleGeometry(7.5, 64), new THREE.MeshStandardMaterial({
-    map, normalMap, roughnessMap, roughness: 1, metalness: 0,
+    map, normalMap, roughnessMap, roughness: 1, metalness: 0, color: paint(look.patchTint),
     transparent: true, alphaMap: radialAlpha(256, 0.72), depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2,
   }));
   disc.rotation.x = -Math.PI / 2;
   disc.position.y = 0.01;
   disc.receiveShadow = true;
-  const ring = new THREE.Mesh(new THREE.RingGeometry(5.05, 5.6, 64), new THREE.MeshBasicMaterial({ color: '#f4f1e0', transparent: true, opacity: 0.22, depthWrite: false }));
+  const ring = new THREE.Mesh(new THREE.RingGeometry(5.05, 5.6, 64), new THREE.MeshBasicMaterial({ color: look.ring ?? '#f4f1e0', transparent: true, opacity: look.ringOpacity ?? 0.22, depthWrite: false }));
   ring.rotation.x = -Math.PI / 2;
   ring.position.y = 0.03;
   scene.add(disc, ring);
@@ -89,21 +93,23 @@ async function load(base, scene, sun, look) {
     new HDRLoader().setDataType(THREE.FloatType).loadAsync(base + manifest.sky.light),
     new THREE.TextureLoader().loadAsync(base + manifest.sky.background),
     new GLTFLoader().loadAsync(base + manifest.scene),
-    battleCircle(base, manifest.patch, scene, look.patchRepeat ?? 5),
+    battleCircle(base, manifest.patch, scene, look.patchRepeat ?? 5, look),
   ]);
 
   hdr.mapping = THREE.EquirectangularReflectionMapping;
   scene.environment = hdr;
   scene.environmentIntensity = look.environment ?? 1;
   // Blender notes where the sun was before cutting it out of the HDR.
-  sun.position.copy(manifest.sky.sun ? new THREE.Vector3().fromArray(manifest.sky.sun) : sunDirection(hdr)).multiplyScalar(30);
+  // A place lit by lamps instead (the Stadium) says where its light comes from.
+  const sunAt = look.sunFrom || manifest.sky.sun;
+  sun.position.copy(sunAt ? new THREE.Vector3().fromArray(sunAt).normalize() : sunDirection(hdr)).multiplyScalar(30);
 
   // The sky sphere is seen from inside, so the photo is flipped to read the right way round.
   bg.colorSpace = THREE.SRGBColorSpace;
   bg.wrapS = THREE.RepeatWrapping;
   bg.repeat.x = -1;
   bg.offset.x = 1;
-  const sky = new THREE.Mesh(new THREE.SphereGeometry(480, 32, 16), new THREE.MeshBasicMaterial({ map: bg, side: THREE.BackSide, toneMapped: false, fog: false, depthWrite: false }));
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(480, 32, 16), new THREE.MeshBasicMaterial({ map: bg, color: look.skyTint ?? '#ffffff', side: THREE.BackSide, toneMapped: false, fog: false, depthWrite: false }));
   sky.renderOrder = -1;
   sky.frustumCulled = false;
   scene.add(sky);
@@ -118,7 +124,7 @@ async function load(base, scene, sun, look) {
     node.receiveShadow = true;
     const m = node.material;
     if (m.map) m.map.anisotropy = 4;
-    if (look.tint?.[m.name]) m.color.set(look.tint[m.name]);
+    if (look.tint?.[m.name]) m.color.copy(paint(look.tint[m.name]));
   });
   scene.add(gltf.scene);
   return { manifest, root: gltf.scene };

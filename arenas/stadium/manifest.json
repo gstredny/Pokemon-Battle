@@ -1,0 +1,44 @@
+{
+  "id": "stadium",
+  "scene": "scene.glb",
+  "sky": {
+    "background": "sky.jpg",
+    "light": "light.hdr",
+    "sun": [
+      0.7107,
+      0.6578,
+      0.2494
+    ]
+  },
+  "patch": {
+    "color": "patch/color.jpg",
+    "normal": "patch/normal.jpg",
+    "roughness": "patch/roughness.jpg"
+  },
+  "fog": 0.002,
+  "lamps": [
+    [
+      -31,
+      22.2,
+      -26
+    ],
+    [
+      31,
+      22.2,
+      -26
+    ],
+    [
+      -40,
+      22.2,
+      2
+    ],
+    [
+      40,
+      22.2,
+      2
+    ]
+  ],
+  "fans": 1613,
+  "bytes": 1845839,
+  "triangles": 72646
+}

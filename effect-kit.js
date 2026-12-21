@@ -1,7 +1,13 @@
-// Building blocks for the move effects in move-effects.js: textures made on
-// the spot (nothing to download), and pieces that fly, trail, burst and fade.
-// Every piece removes itself and frees its memory when it is done.
+// Building blocks for the move effects in move-effects.js: sprays, streams,
+// beams, lightning, marks on the ground, flying rubble. Particles come from
+// particles.js; everything else here removes itself and frees its memory when
+// it is done. `fx` is the toolkit battle3d.js hands over: scene, camera,
+// timeline, effects (run every frame until they return false), particles.
 import * as THREE from './vendor/three.min.js';
+import { GLOW_LAYER } from './particles.js';
+
+const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
+const rand = (a, b) => a + Math.random() * (b - a);
 
 const textures = {};
 function canvasTexture(key, size, draw) {
@@ -15,7 +21,7 @@ function canvasTexture(key, size, draw) {
   return textures[key];
 }
 
-export const dot = () => canvasTexture('dot', 64, (g, s) => {
+const dot = () => canvasTexture('dot', 64, (g, s) => {
   const grad = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
   grad.addColorStop(0, 'rgba(255,255,255,1)');
   grad.addColorStop(0.35, 'rgba(255,255,255,0.8)');
@@ -24,7 +30,7 @@ export const dot = () => canvasTexture('dot', 64, (g, s) => {
   g.fillRect(0, 0, s, s);
 });
 
-export const star = () => canvasTexture('star', 64, (g, s) => {
+const star = () => canvasTexture('star', 64, (g, s) => {
   g.fillStyle = '#fff';
   g.beginPath();
   for (let i = 0; i < 10; i++) {
@@ -34,33 +40,13 @@ export const star = () => canvasTexture('star', 64, (g, s) => {
   g.fill();
 });
 
-export const leaf = () => canvasTexture('leaf', 64, (g, s) => {
-  g.fillStyle = '#fff';
-  g.beginPath();
-  g.moveTo(s * 0.5, s * 0.04);
-  g.quadraticCurveTo(s * 0.98, s * 0.5, s * 0.5, s * 0.96);
-  g.quadraticCurveTo(s * 0.02, s * 0.5, s * 0.5, s * 0.04);
-  g.fill();
-  g.strokeStyle = 'rgba(0,0,0,0.35)';
-  g.lineWidth = 2;
-  g.beginPath();
-  g.moveTo(s * 0.5, s * 0.1);
-  g.lineTo(s * 0.5, s * 0.9);
-  g.stroke();
-});
-
-export const feather = () => canvasTexture('feather', 64, (g, s) => {
-  g.fillStyle = '#fff';
-  g.beginPath();
-  g.ellipse(s / 2, s / 2, s * 0.14, s * 0.46, 0, 0, Math.PI * 2);
-  g.fill();
-});
+const glowing = obj => { obj.traverse(o => o.layers.enable(GLOW_LAYER)); return obj; };
 
 // A glowing sprite that always faces the camera.
-export function glowSprite(color, size, map = dot()) {
-  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map, color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+export function glowSprite(color, size, shape = 'dot') {
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: shape === 'star' ? star() : dot(), color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
   s.scale.set(size, size, 1);
-  return s;
+  return glowing(s);
 }
 
 // Remove an object and free what it owns (sprites share one geometry, so theirs stays).
@@ -73,7 +59,7 @@ export function discard(obj) {
 }
 
 // Where something flying from `from` to `to` is at k (0..1), rising `arc` metres at the middle.
-export function along(from, to, k, arc, out = new THREE.Vector3()) {
+export function along(from, to, k, arc, out = V()) {
   out.lerpVectors(from, to, k);
   out.y += Math.sin(k * Math.PI) * arc;
   return out;
@@ -88,71 +74,227 @@ export function fly(fx, obj, from, to, { duration = 0.45, arc = 0.6, ease = t =>
   }, ease);
 }
 
-// Short-lived sprites left behind something moving: `at()` gives the spot each frame.
-export function trail(fx, at, { color = '#fff', size = 0.35, life = 0.4, every = 0.02, map = dot(), rise = 0.4, spread = 0.1 } = {}) {
+// Short-lived specks left behind something moving: `at()` gives the spot each frame.
+export function trail(fx, at, { every = 0.012, spread = 0.1, rise = 0.4, pool = 'add', ...look } = {}) {
   let wait = 0, alive = true;
-  const bits = [];
   fx.effects.push(dt => {
-    wait -= dt;
-    if (alive && wait <= 0) {
-      wait = every;
-      const s = glowSprite(color, size, map);
-      s.position.copy(at()).add(new THREE.Vector3((Math.random() - 0.5) * spread, (Math.random() - 0.5) * spread, (Math.random() - 0.5) * spread));
-      s.userData.age = 0;
-      fx.scene.add(s);
-      bits.push(s);
+    for (wait -= dt; alive && wait <= 0; wait += every) {
+      const p = at();
+      fx.particles[pool].emit(V(p.x + rand(-spread, spread), p.y + rand(-spread, spread), p.z + rand(-spread, spread)), V(0, rise, 0), { life: 0.4, size: 0.35, ...look });
     }
-    for (let i = bits.length - 1; i >= 0; i--) {
-      const s = bits[i];
-      s.userData.age += dt;
-      const k = s.userData.age / life;
-      s.position.y += rise * dt;
-      s.material.opacity = 1 - k;
-      s.scale.setScalar(size * (1 - k * 0.5));
-      if (k >= 1) { discard(s); bits.splice(i, 1); }
-    }
-    return alive || bits.length > 0;
+    return alive;
   });
   return () => { alive = false; };
 }
 
+// A spray bursting from a point. `up` 0 sprays every way, 1 only upward.
+export function burst(fx, at, { count = 24, speed = 3, up = 0.3, pool = 'add', spin = 0, life = 0.6, drag = 1.5, ...look } = {}) {
+  const v = V();
+  for (let i = 0; i < count; i++) {
+    v.randomDirection();
+    v.y = Math.abs(v.y) * up + v.y * (1 - up) + up * 0.4;
+    v.multiplyScalar(speed * rand(0.35, 1.15));
+    fx.particles[pool].emit(at, v, { life: life * rand(0.6, 1.1), drag, spin: spin * rand(-1, 1), ...look });
+  }
+}
+
+// Specks pouring from `from` to `to` for `duration` seconds, as fire, water or sand does.
+// They fan out by `spread` metres by the time they land.
+export function stream(fx, from, to, { duration = 0.5, travel = 0.32, rate = 150, spread = 0.35, arc = 0, pool = 'add', ...look } = {}) {
+  let due = 0;
+  const v = V(), g = arc * 8 / (travel * travel);   // an arc that starts and ends on the line
+  const pour = fx.timeline.tween(duration, () => {});
+  let left = duration;
+  fx.effects.push(dt => {
+    left -= dt;
+    for (due += Math.min(dt, 0.05) * rate; due >= 1; due--) {
+      const t = travel * rand(0.9, 1.15);
+      v.set(to.x + rand(-spread, spread), to.y + rand(-spread, spread), to.z + rand(-spread, spread)).sub(from).divideScalar(t);
+      v.y += 0.5 * g * t;
+      fx.particles[pool].emit(from, v, { life: t * 1.15, gravity: g, ...look });
+    }
+    return left > 0;
+  });
+  return pour;
+}
+
+// Light gathering into a point before an attack leaves it.
+export function charge(fx, at, color, { time = 0.28, radius = 1.1, count = 22, cell = 'dot' } = {}) {
+  const from = V(), v = V();
+  for (let i = 0; i < count; i++) {
+    from.randomDirection().multiplyScalar(radius * rand(0.7, 1.2));
+    v.copy(from).multiplyScalar(-1 / time);
+    fx.particles.add.emit(from.add(at), v, { color, size: 0.12, grow: 2.2, life: time * rand(0.75, 1), delay: rand(0, time * 0.35), cell });
+  }
+  const orb = glowSprite(color, 0.01);
+  orb.position.copy(at);
+  fx.scene.add(orb);
+  return fx.timeline.tween(time, k => { orb.scale.setScalar(0.1 + k * 0.9); orb.material.opacity = k; }).then(() => discard(orb));
+}
+
 // A flat ring on the ground (or facing the camera) that grows and fades.
-export function ring(fx, at, { color = '#fff', from = 0.3, to = 2.5, duration = 0.5, flat = true, width = 0.18 } = {}) {
-  const mesh = new THREE.Mesh(new THREE.RingGeometry(1 - width, 1, 48), new THREE.MeshBasicMaterial({ color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+export function ring(fx, at, { color = '#fff', from = 0.3, to = 2.5, duration = 0.5, flat = true, width = 0.18, strength = 1 } = {}) {
+  const mesh = glowing(new THREE.Mesh(new THREE.RingGeometry(1 - width, 1, 56), new THREE.MeshBasicMaterial({ color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })));
   mesh.position.copy(at);
   if (flat) mesh.rotation.x = -Math.PI / 2;
   else mesh.lookAt(fx.camera.position);
+  mesh.renderOrder = 4;
   fx.scene.add(mesh);
   return fx.timeline.tween(duration, k => {
-    mesh.scale.setScalar(from + (to - from) * k);
-    mesh.material.opacity = 1 - k;
+    mesh.scale.setScalar(from + (to - from) * (1 - (1 - k) * (1 - k)));
+    mesh.material.opacity = strength * (1 - k);
   }).then(() => discard(mesh));
 }
 
-// A cloud of sprites bursting from a point, with gravity (0 for floating).
-export function burst(fx, at, { color = '#fff', count = 24, speed = 3, life = 0.6, size = 0.3, gravity = 4, map = dot(), spin = false } = {}) {
-  const bits = [];
+// Dust thrown outward along the ground.
+export function dust(fx, at, { color = '#c8b89c', count = 16, speed = 2.6, size = 0.7 } = {}) {
   for (let i = 0; i < count; i++) {
-    const s = glowSprite(color, size, map);
-    s.position.copy(at);
-    const a = Math.random() * Math.PI * 2, up = Math.random() * 0.9 + 0.1;
-    const v = speed * (0.4 + Math.random() * 0.8);
-    s.userData.v = new THREE.Vector3(Math.cos(a) * v * (1 - up * 0.5), up * v, Math.sin(a) * v * (1 - up * 0.5));
-    if (spin) s.material.rotation = Math.random() * Math.PI * 2;
-    fx.scene.add(s);
-    bits.push(s);
+    const a = i / count * Math.PI * 2 + rand(-0.2, 0.2), s = speed * rand(0.6, 1.2);
+    fx.particles.mix.emit(V(at.x, 0.12, at.z), V(Math.cos(a) * s, rand(0.2, 0.9), Math.sin(a) * s), { color, size, grow: 2.4, life: rand(0.6, 1.1), drag: 2.6, cell: 'smoke', spin: rand(-1, 1), strength: 0.5 });
   }
+}
+
+// A solid shaft of light or water from `from` to `to`, a bright core in a wider coloured sleeve.
+export function beam(fx, from, to, { color, core = '#ffffff', width = 0.3, duration = 0.55, wobble = 0.12 } = {}) {
+  const way = V().subVectors(to, from), len = way.length();
+  const g = new THREE.Group();
+  g.position.copy(from);
+  g.quaternion.setFromUnitVectors(V(0, 1, 0), way.normalize());
+  [[1, color, 0.5], [0.62, color, 0.7], [0.3, core, 1]].forEach(([r, c, o]) => {
+    const tube = new THREE.Mesh(new THREE.CylinderGeometry(width * r, width * r * 0.7, 1, 14, 1, true).translate(0, 0.5, 0), new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: o, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+    tube.userData.o = o;
+    g.add(tube);
+  });
+  glowing(g);
+  fx.scene.add(g);
+  const reach = 0.12;   // seconds for the front of the beam to arrive
+  const done = fx.timeline.tween(duration, (k, t) => {
+    const grow = Math.min(t / reach, 1), fade = k > 0.75 ? (1 - k) / 0.25 : 1;
+    const w = (1 + Math.sin(t * 70) * wobble + Math.sin(t * 113) * wobble * 0.6) * (0.35 + 0.65 * fade);
+    g.scale.set(w, len * grow, w);
+    g.children.forEach(m => { m.material.opacity = m.userData.o * fade; });
+  }).then(() => discard(g));
+  return { landed: fx.timeline.wait(reach), done };
+}
+
+// Lightning: a jagged ribbon with real width, redrawn every few frames, and side forks.
+export function lightning(fx, a, b, { duration = 0.35, color = '#ffe95a', width = 0.1, jag = 0.5, forks = 2 } = {}) {
+  const n = 14, strips = 1 + forks;
+  const pos = new Float32Array(strips * n * 18);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const mesh = glowing(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })));
+  const halo = glowing(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })));
+  mesh.frustumCulled = halo.frustumCulled = false;
+  fx.scene.add(mesh, halo);
+  const p = V(), q = V(), side = V(), eye = V();
+  const path = (from, to, j) => Array.from({ length: n + 1 }, (_, i) => {
+    const edge = i === 0 || i === n ? 0 : 1;
+    return V().lerpVectors(from, to, i / n).add(V(rand(-j, j) * edge, rand(-j, j) * edge * 0.7, rand(-j, j) * edge));
+  });
+  const lay = (points, w, at) => {
+    for (let i = 0; i < n; i++) {
+      p.copy(points[i]); q.copy(points[i + 1]);
+      eye.copy(fx.camera.position).sub(p);
+      side.subVectors(q, p).cross(eye).normalize();
+      const w0 = w * (1 - i / n * 0.5), w1 = w * (1 - (i + 1) / n * 0.5);
+      pos.set([p.x - side.x * w0, p.y - side.y * w0, p.z - side.z * w0, p.x + side.x * w0, p.y + side.y * w0, p.z + side.z * w0, q.x + side.x * w1, q.y + side.y * w1, q.z + side.z * w1,
+        p.x - side.x * w0, p.y - side.y * w0, p.z - side.z * w0, q.x + side.x * w1, q.y + side.y * w1, q.z + side.z * w1, q.x - side.x * w1, q.y - side.y * w1, q.z - side.z * w1], (at * n + i) * 18);
+    }
+  };
+  let next = -1;
+  return fx.timeline.tween(duration, (k, t) => {
+    if (t >= next) {
+      next = t + 0.045;
+      const main = path(a, b, jag * 0.5);
+      lay(main, width, 0);
+      for (let f = 1; f < strips; f++) {
+        const from = main[2 + Math.floor(Math.random() * (n - 5))];
+        lay(path(from, V().lerpVectors(from, b, 0.4).add(V(rand(-1.4, 1.4), rand(-1, 0.6), rand(-1, 1))), jag * 0.35), width * 0.45, f);
+      }
+      geo.attributes.position.needsUpdate = true;
+    }
+    const o = (Math.random() < 0.15 ? 0.35 : 1) * (1 - k * k);
+    mesh.material.opacity = o; halo.material.opacity = o;
+  }).then(() => { discard(mesh); halo.parent?.remove(halo); halo.material.dispose(); });
+}
+
+// Marks a hit leaves on the ground, fading after a few seconds.
+const MARKS = {
+  scorch: ['#120a06', (g, s) => { for (let i = 0; i < 70; i++) { const a = rand(0, 6.28), r = s * 0.4 * Math.sqrt(Math.random()), z = s * rand(0.03, 0.13); const p = g.createRadialGradient(s / 2 + Math.cos(a) * r, s / 2 + Math.sin(a) * r, 0, s / 2 + Math.cos(a) * r, s / 2 + Math.sin(a) * r, z); p.addColorStop(0, `rgba(255,255,255,${0.32 * (1 - r / s * 1.9)})`); p.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = p; g.fillRect(0, 0, s, s); } }],
+  crack: ['#150e08', (g, s) => {
+    g.strokeStyle = '#fff'; g.lineCap = 'round';
+    for (let i = 0; i < 11; i++) {
+      let a = i / 11 * 6.28 + rand(-0.2, 0.2), x = s / 2, y = s / 2; const reach = rand(0.28, 0.46) * s;
+      for (let d = 0; d < reach;) { const step = s * rand(0.03, 0.07); g.lineWidth = Math.max(1, 7 * (1 - d / reach)); g.beginPath(); g.moveTo(x, y); a += rand(-0.45, 0.45); x += Math.cos(a) * step; y += Math.sin(a) * step; g.lineTo(x, y); g.stroke(); d += step; }
+    }
+  }],
+  wet: ['#0b2032', (g, s) => { const p = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2); p.addColorStop(0, 'rgba(255,255,255,0.75)'); p.addColorStop(0.55, 'rgba(255,255,255,0.6)'); p.addColorStop(0.75, 'rgba(255,255,255,0.12)'); p.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = p; g.fillRect(0, 0, s, s); for (let i = 0; i < 24; i++) { const a = rand(0, 6.28), r = s * rand(0.32, 0.46); g.fillStyle = 'rgba(255,255,255,0.5)'; g.beginPath(); g.arc(s / 2 + Math.cos(a) * r, s / 2 + Math.sin(a) * r, s * rand(0.006, 0.022), 0, 7); g.fill(); } }],
+  frost: ['#dff6ff', (g, s) => { const p = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s * 0.42); p.addColorStop(0, 'rgba(255,255,255,0.8)'); p.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = p; g.fillRect(0, 0, s, s); g.strokeStyle = 'rgba(255,255,255,0.85)'; for (let i = 0; i < 40; i++) { const a = rand(0, 6.28), r0 = s * rand(0.05, 0.25), r1 = r0 + s * rand(0.08, 0.2); g.lineWidth = rand(1, 3.5); g.beginPath(); g.moveTo(s / 2 + Math.cos(a) * r0, s / 2 + Math.sin(a) * r0); g.lineTo(s / 2 + Math.cos(a + 0.06) * r1, s / 2 + Math.sin(a + 0.06) * r1); g.stroke(); } }],
+  ooze: ['#5a1a7a', (g, s) => { g.fillStyle = '#fff'; for (let i = 0; i < 26; i++) { const a = rand(0, 6.28), r = s * 0.38 * Math.random(); g.beginPath(); g.arc(s / 2 + Math.cos(a) * r, s / 2 + Math.sin(a) * r, s * rand(0.02, 0.12) * (1.1 - r / s), 0, 7); g.fill(); } }],
+};
+export function mark(fx, at, kind, size = 1.6, hold = 5) {
+  const [color, paint] = MARKS[kind];
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial({ map: canvasTexture(`mark-${kind}`, 256, paint), color, transparent: true, opacity: 0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 }));
+  mesh.rotation.set(-Math.PI / 2, 0, Math.random() * 6.28);
+  mesh.position.set(at.x, 0.022 + Math.random() * 0.004, at.z);
+  mesh.renderOrder = 1;
+  fx.scene.add(mesh);
+  fx.timeline.tween(hold, (k, t) => {
+    mesh.scale.setScalar(size * Math.min(1, 0.6 + t * 4));
+    mesh.material.opacity = 0.85 * Math.min(1, t * 12) * (k > 0.6 ? (1 - k) / 0.4 : 1);
+  }).then(() => discard(mesh));
+}
+
+// Chunks of rock or ice thrown up by a hit: they tumble, bounce and sink away.
+export function rubble(fx, at, { color = '#85745c', count = 12, speed = 4, size = 0.16, shiny = false } = {}) {
+  const mesh = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1, 0), new THREE.MeshStandardMaterial({ color, roughness: shiny ? 0.12 : 0.95, flatShading: true, emissive: shiny ? color : '#000000', emissiveIntensity: 0.25 }), count);
+  mesh.castShadow = true;
+  mesh.frustumCulled = false;
+  const bits = Array.from({ length: count }, () => {
+    const a = rand(0, 6.28), s = speed * rand(0.35, 1);
+    return { p: V(at.x + rand(-0.3, 0.3), 0.1, at.z + rand(-0.3, 0.3)), v: V(Math.cos(a) * s * 0.7, rand(0.6, 1.2) * speed, Math.sin(a) * s * 0.7), turn: new THREE.Euler(rand(0, 6), rand(0, 6), 0), w: rand(-9, 9), s: size * rand(0.5, 1.4) };
+  });
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), scale = V();
   let age = 0;
+  fx.scene.add(mesh);
   fx.effects.push(dt => {
     age += dt;
-    const k = age / life;
-    for (const s of bits) {
-      s.userData.v.y -= gravity * dt;
-      s.position.addScaledVector(s.userData.v, dt);
-      if (s.position.y < 0.05) { s.position.y = 0.05; s.userData.v.multiplyScalar(0.5); }
-      s.material.opacity = Math.max(0, 1 - k);
-      if (spin) s.material.rotation += dt * 6;
-    }
-    if (k >= 1) { bits.forEach(discard); return false; }
+    const shrink = Math.min(1, Math.max(0, (1.9 - age) / 0.5));
+    bits.forEach((b, i) => {
+      b.v.y -= 15 * dt;
+      b.p.addScaledVector(b.v, dt);
+      if (b.p.y < b.s * 0.6) { b.p.y = b.s * 0.6; b.v.set(b.v.x * 0.55, Math.abs(b.v.y) > 1 ? -b.v.y * 0.38 : 0, b.v.z * 0.55); b.w *= 0.5; }
+      b.turn.x += b.w * dt; b.turn.z += b.w * 0.7 * dt;
+      mesh.setMatrixAt(i, m.compose(b.p, q.setFromEuler(b.turn), scale.setScalar(b.s * shrink)));
+    });
+    mesh.instanceMatrix.needsUpdate = true;
+    if (age < 1.9) return true;
+    discard(mesh);
+    mesh.dispose();
+    return false;
   });
+}
+
+// The bright arcs a claw, fin or blade cuts through the air, facing the camera.
+export function slash(fx, at, { color = '#fff', count = 3, size = 1.3, duration = 0.24 } = {}) {
+  for (let i = 0; i < count; i++) {
+    const arc = glowing(new THREE.Mesh(new THREE.RingGeometry(0.9, 1, 28, 1, 0, 2.1), new THREE.MeshBasicMaterial({ color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })));
+    arc.position.copy(at).add(V((i - (count - 1) / 2) * 0.3, 0, 0));
+    arc.lookAt(fx.camera.position);
+    arc.renderOrder = 7;
+    const lean = -0.6 + rand(-0.1, 0.1);
+    arc.visible = false;
+    fx.scene.add(arc);
+    fx.timeline.wait(i * 0.035).then(() => {
+      arc.visible = true;
+      return fx.timeline.tween(duration, k => {
+        arc.rotateZ(0);
+        arc.scale.set(size * (0.7 + k * 0.5), size * (0.7 + k * 0.5), 1);
+        arc.material.opacity = 1 - k * k;
+        arc.geometry.setDrawRange(0, Math.ceil(Math.min(1, k * 3) * 28) * 6);
+      });
+    }).then(() => discard(arc));
+    arc.rotateZ(lean);
+  }
 }

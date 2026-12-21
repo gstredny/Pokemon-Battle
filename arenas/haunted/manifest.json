@@ -1,0 +1,43 @@
+{
+  "id": "haunted",
+  "scene": "scene.glb",
+  "sky": {
+    "background": "sky.jpg",
+    "light": "light.hdr",
+    "sun": [
+      0.7144,
+      0.4794,
+      0.5097
+    ]
+  },
+  "patch": {
+    "color": "patch/color.jpg",
+    "normal": "patch/normal.jpg",
+    "roughness": "patch/roughness.jpg"
+  },
+  "fog": 0.016,
+  "lamps": [
+    [
+      -8.6,
+      1.86,
+      -5.2
+    ],
+    [
+      8.9,
+      1.87,
+      -7.4
+    ],
+    [
+      -3.6,
+      1.9,
+      -12.2
+    ],
+    [
+      4.6,
+      1.9,
+      -12.2
+    ]
+  ],
+  "bytes": 5370068,
+  "triangles": 95967
+}

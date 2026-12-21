@@ -1,6 +1,7 @@
 """Builds the game's real sound effects into sounds/, from CC0 recordings only.
 
-    python3 dev/sounds/build_sounds.py          # needs curl and ffmpeg
+    python3 dev/sounds/build_sounds.py                 # every sound; needs curl and ffmpeg
+    python3 dev/sounds/build_sounds.py place-snow      # only these, keeping the rest
 
 Sources: Freesound sounds released under CC0 (each page is checked for the CC0
 licence before its public preview is used; no account needed) and Kenney's
@@ -59,6 +60,10 @@ SOUNDS = {
     'place-volcano': ('fs:474852', 1.0, 24.0, -6),
     'place-city': ('fs:36734', 10.0, 24.0, -8),
     'place-cave': ('fs:234554', 1.0, 24.0, -6),
+    'place-stadium': ('fs:868982', 4.0, 24.0, -7),
+    'place-snow': ('fs:675701', 2.0, 24.0, -8),
+    'place-desert': ('fs:557552', 4.0, 24.0, -8),
+    'place-haunted': ('fs:719558', 1.0, 24.0, -7),
 }
 CROSSFADE = 2.0   # seconds of a place sound's end blended into its start
 
@@ -106,33 +111,48 @@ def kenney(rel):
 def ffmpeg(src, dest, start, length, gain, loop):
     level = f'loudnorm=I=-18:TP=-2,volume={gain}dB'
     if loop:
-        # Take a little extra, then blend that extra over the start, so the end runs into the start.
-        graph = (f'[0:a]atrim={start}:{start + length + CROSSFADE},asetpts=PTS-STARTPTS,aformat=channel_layouts=mono,asplit[a][b];'
-                 f'[a]atrim=0:{length},afade=t=in:d={CROSSFADE}[main];'
-                 f'[b]atrim={length}:{length + CROSSFADE},asetpts=PTS-STARTPTS,afade=t=out:d={CROSSFADE}[tail];'
+        # Blend the seconds after the end over the start, so the end runs into the start.
+        # Two separate reads of the file: ffmpeg 6.1 mixes an asplit of one read into silence.
+        cut = 'asetpts=PTS-STARTPTS,aformat=channel_layouts=mono'
+        graph = (f'[0:a]atrim={start}:{start + length},{cut},afade=t=in:d={CROSSFADE}[main];'
+                 f'[1:a]atrim={start + length}:{start + length + CROSSFADE},{cut},afade=t=out:d={CROSSFADE}[tail];'
                  f'[main][tail]amix=inputs=2:duration=first:normalize=0,{level}')
         rate = '64k'
     else:
         graph = f'[0:a]atrim={start}:{start + length},asetpts=PTS-STARTPTS,aformat=channel_layouts=mono,afade=t=out:st={max(0, length - 0.15)}:d=0.15,{level}'
         rate = '96k'
-    subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-i', src, '-filter_complex', graph, '-ar', '44100', '-b:a', rate, dest], check=True)
+    subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-i', src, *(['-i', src] if loop else []), '-filter_complex', graph, '-ar', '44100', '-b:a', rate, dest], check=True)
+    made = float(subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', dest],
+                                check=True, capture_output=True, text=True).stdout)
+    if abs(made - length) > 0.2:
+        sys.exit(f'build_sounds: {dest} lasts {made:.2f} s, wanted {length} s')
 
 
 def main():
     os.makedirs(OUT, exist_ok=True)
+    unknown = [n for n in sys.argv[1:] if n not in SOUNDS]
+    if unknown:
+        sys.exit(f'build_sounds: no such sound: {", ".join(unknown)}')
+    notes = os.path.join(OUT, 'LICENSES.md')
+    kept = {}
+    if sys.argv[1:]:   # building a few: the others keep their files and their lines in the licence list
+        with open(notes) as f:
+            kept = {line.split('.mp3')[0][2:]: line for line in f if '.mp3 |' in line}
     credits = []
     for name, (source, start, length, gain) in SOUNDS.items():
+        if sys.argv[1:] and name not in sys.argv[1:]:
+            continue
         kind, _, ref = source.partition(':')
         src, credit = freesound(ref) if kind == 'fs' else kenney(ref)
         dest = os.path.join(OUT, f'{name}.mp3')
         ffmpeg(src, dest, start, length, gain, name.startswith('place-'))
         credits.append((name, credit))
         print(f'  {name:16} {os.path.getsize(dest) / 1000:6.1f} KB  {credit["what"][:40]} by {credit["by"]}')
-    with open(os.path.join(OUT, 'LICENSES.md'), 'w') as f:
+    made = {name: f"| {name}.mp3 | {c['what']} | {c['by']} | {c['url']} |\n" for name, c in credits}
+    with open(notes, 'w') as f:
         f.write('# Sounds: where every file comes from\n\nAll CC0 (public domain), from Freesound and Kenney. '
                 'Built by `python3 dev/sounds/build_sounds.py`.\n\n| file | sound | by | source |\n|---|---|---|---|\n')
-        for name, c in credits:
-            f.write(f"| {name}.mp3 | {c['what']} | {c['by']} | {c['url']} |\n")
+        f.writelines(made.get(name) or kept[name] for name in SOUNDS)
     total = sum(os.path.getsize(os.path.join(OUT, f'{n}.mp3')) for n in SOUNDS)
     print(f'  {"TOTAL":16} {total / 1e6:6.2f} MB, {len(SOUNDS)} sounds')
 

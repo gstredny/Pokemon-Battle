@@ -1,10 +1,14 @@
-// A Pokemon's animated sprite drawn inside the 3D scene, the look George
-// approved in dev/pokemon-showroom.html: a card that turns to face the camera,
-// lit by the place, casting a real shadow, and sharp at any size. Because it is
+// A Pokemon's animated sprite standing inside the 3D scene: a card that turns
+// to face the camera, lit by the place and casting a real shadow. Because it is
 // in the scene, attacks fly in front of it and behind it like everything else.
-// A GIF plays all its frames (gif-frames.js); a PNG is one frame.
+// A GIF plays all its frames (gif-frames.js) and is rebuilt as a rounded, solid
+// body with fur, scales or skin (sprite-relief.js). A kid's monster is a PNG:
+// one frame, shown just as it was drawn, only shaded at its edges.
 import * as THREE from './vendor/three.min.js';
 import { decodeGif } from './gif-frames.js';
+import { hideOf, Relief } from './sprite-relief.js';
+
+const TINTS = { frozen: '#8fd4ff', burn: '#ffd0b8', poison: '#e6c4ff', sleep: '#c8cce0' };
 
 const files = new Map();   // url -> Promise<{ width, height, frames }>
 
@@ -35,30 +39,81 @@ function opaqueBox({ width, height, frames: all }) {
   return bottom < 0 ? { top: 0, bottom: height, left: 0, right: width } : { top, bottom: bottom + 1, left, right: right + 1 };
 }
 
-// Lit, but kept out of tone mapping with some of its own colour added back, so
-// it stays as bright as the GIF; each texel is sampled flat and blended only
-// across the one screen pixel at its edge, so pixels stay crisp.
-function cardMaterial(texSize) {
+// Bending, breathing and the bulge of the body, worked out per corner of the card.
+const MOVES = /* glsl */`
+  #include <begin_vertex>
+  float tall = transformed.y;
+  #ifdef SOLID
+    float bulge = texture2D(uSurface, uv).b;
+    transformed.z += bulge * uDepth;
+    transformed.x += (transformed.x) * bulge * uBreath;
+    transformed.y += (tall - 0.35) * bulge * uBreath * 0.6;
+  #endif
+  transformed.x += uBend * tall * tall;
+  transformed.y -= abs(uBend) * tall * tall * 0.25;`;
+
+// A kid's picture: lit, but kept out of tone mapping with some of its own colour
+// added back, so it stays as bright as the drawing; each texel is sampled flat
+// and blended only across the one screen pixel at its edge, so it stays crisp.
+// It is lit as if it bulged: near its outline the surface is taken to curve away.
+// `uFlip` is -1 while the picture is mirrored.
+function drawnMaterial(uniforms) {
   const m = new THREE.MeshStandardMaterial({ alphaTest: 0.5, roughness: 1, metalness: 0, emissive: '#ffffff', emissiveIntensity: 0.35, toneMapped: false, side: THREE.DoubleSide, shadowSide: THREE.DoubleSide });
   m.onBeforeCompile = shader => {
-    shader.uniforms.texSize = texSize;
-    shader.fragmentShader = 'uniform vec2 texSize;\n' + shader.fragmentShader
+    Object.assign(shader.uniforms, uniforms);
+    shader.vertexShader = 'uniform float uBend;\n' + shader.vertexShader.replace('#include <begin_vertex>', MOVES);
+    shader.fragmentShader = 'uniform vec2 uSize;\nuniform float uFlip;\n' + shader.fragmentShader
+      .replace('#include <normal_fragment_maps>', `
+        #include <normal_fragment_maps>
+        vec2 curve = vec2(0.0), shape = vec2(uSize.y / uSize.x, 1.0);
+        for (int i = 0; i < 8; i++) {
+          float a = float(i) * 0.7854;
+          vec2 way = vec2(cos(a), sin(a));
+          curve -= way * (texture2D(map, vMapUv + way * shape * 0.028).a * 0.5 + texture2D(map, vMapUv + way * shape * 0.07).a * 0.35 + texture2D(map, vMapUv + way * shape * 0.13).a * 0.25);
+        }
+        normal = normalize(normal + vec3(curve.x * uFlip, curve.y, 0.0) * 0.42);`)
       .replace('#include <map_fragment>', `
-        vec2 texel = vMapUv * texSize, seam = floor(texel + 0.5);
+        vec2 texel = vMapUv * uSize, seam = floor(texel + 0.5);
         texel = seam + clamp((texel - seam) / fwidth(texel), -0.5, 0.5);
-        diffuseColor *= texture2D(map, texel / texSize);`)
+        diffuseColor *= texture2D(map, texel / uSize);`)
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance *= diffuseColor.rgb;');
   };
   return m;
 }
 
+// A Pokemon as a solid body, lit and toned like everything else in the place:
+// the surface direction, height and shade come from its relief, and light
+// catches the fuzz at its edges.
+function solidMaterial(uniforms, hide) {
+  const m = new THREE.MeshStandardMaterial({ alphaTest: 0.5, roughness: 1 - hide.wet * 0.78, metalness: 0, emissive: '#ffffff', emissiveIntensity: 0.05, side: THREE.DoubleSide, shadowSide: THREE.DoubleSide });
+  m.defines = { ...m.defines, SOLID: '' };
+  m.alphaToCoverage = true;
+  m.onBeforeCompile = shader => {
+    Object.assign(shader.uniforms, uniforms, { uFuzz: { value: hide.fuzz } });
+    shader.vertexShader = 'uniform sampler2D uSurface;\nuniform float uBend, uDepth, uBreath;\n' + shader.vertexShader.replace('#include <begin_vertex>', MOVES);
+    shader.fragmentShader = 'uniform sampler2D uSurface;\nuniform float uFlip, uFuzz;\nvec3 fuzz;\n' + shader.fragmentShader
+      .replace('#include <map_fragment>', `
+        vec4 skin = texture2D(map, vMapUv), surface = texture2D(uSurface, vMapUv);
+        diffuseColor.rgb *= sRGBTransferEOTF(vec4(skin.rgb, 1.0)).rgb * (surface.a * 1.12);
+        diffuseColor.a *= skin.a;`)
+      .replace('#include <normal_fragment_maps>', `
+        vec2 tilt = surface.rg * 2.0 - 1.0;
+        vec3 across = normalize(vec3(normal.z, 0.0, -normal.x));
+        normal = normalize(normal * sqrt(max(0.05, 1.0 - dot(tilt, tilt))) + across * tilt.x * uFlip + vec3(0.0, 1.0, 0.0) * tilt.y);
+        fuzz = diffuseColor.rgb * pow(1.0 - clamp(normal.z, 0.0, 1.0), 2.2) * uFuzz * (0.55 + 0.45 * normal.y);`)
+      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance = totalEmissiveRadiance * diffuseColor.rgb + fuzz;');
+  };
+  return m;
+}
+
 export class SpriteCard {
-  static async load(url) {
+  // `renderer` rebuilds a GIF as a solid body; without one it stays a flat picture.
+  static async load(url, renderer) {
     if (!files.has(url)) files.set(url, frames(url));
-    return new SpriteCard(await files.get(url));
+    return new SpriteCard(await files.get(url), /\.gif$/i.test(url) ? renderer : null, hideOf(url));
   }
 
-  constructor(gif) {
+  constructor(gif, renderer, hide) {
     this.gif = gif;
     this.box = opaqueBox(gif);
     this.canvas = document.createElement('canvas');
@@ -67,12 +122,23 @@ export class SpriteCard {
     this.ctx = this.canvas.getContext('2d');
     this.image = new ImageData(gif.width, gif.height);
     this.texture = new THREE.CanvasTexture(this.canvas);
-    this.texture.colorSpace = THREE.SRGBColorSpace;
     this.texture.generateMipmaps = false;
     this.texture.minFilter = THREE.LinearFilter;
-    this.material = cardMaterial({ value: new THREE.Vector2(gif.width, gif.height) });
-    this.material.map = this.texture;
-    this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0), this.material);
+    this.moves = { uSize: { value: new THREE.Vector2(gif.width, gif.height) }, uFlip: { value: 1 }, uBend: { value: 0 }, uBreath: { value: 0 }, uDepth: { value: 0 }, uSurface: { value: null } };
+    if (renderer) {
+      this.texture.minFilter = this.texture.magFilter = THREE.NearestFilter;   // read pixel by pixel
+      this.relief = new Relief(renderer, this.texture, gif.width, gif.height, hide);
+      this.moves.uSurface.value = this.relief.surface;
+      this.moves.uDepth.value = 0.16;
+      this.material = solidMaterial(this.moves, hide);
+      this.material.map = this.relief.colour;
+    } else {
+      this.texture.colorSpace = THREE.SRGBColorSpace;
+      this.material = drawnMaterial(this.moves);
+      this.material.map = this.texture;
+    }
+    this.glow = this.material.emissiveIntensity;
+    this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1, 28, 28).translate(0, 0.5, 0), this.material);
     this.mesh.castShadow = true;
     this.root = new THREE.Group();
     this.root.add(this.mesh);
@@ -87,6 +153,7 @@ export class SpriteCard {
     this.ctx.putImageData(this.image, 0, 0);
     this.texture.needsUpdate = true;
     this.shown = k;
+    this.fresh = true;
   }
 
   // Stand the card where the actor is: `worldH` metres for the whole canvas,
@@ -95,17 +162,26 @@ export class SpriteCard {
     const s = actor.scale;
     this.root.visible = actor.visible && s > 0.001;
     if (!this.root.visible) return;
-    this.clock = (this.clock + dt * 1000) % this.ends.at(-1);
-    const k = this.ends.findIndex(end => this.clock < end);
+    this.clock += dt * 1000;
+    const still = this.ends.length === 1;
+    const at = this.clock % this.ends.at(-1), k = this.ends.findIndex(end => at < end);
     if (k !== this.shown) this.paint(k);
+    if (this.fresh) { this.relief?.update(); this.fresh = false; }
+    // A picture that does not move by itself breathes and shifts its weight, unless frozen solid.
+    const awake = actor.status !== 'frozen' ? 1 : 0, alive = still ? awake : 0;
+    const breath = 1 + alive * Math.sin(this.clock * 0.0031) * 0.018, sway = alive * Math.sin(this.clock * 0.0013) * 1.6;
+    this.moves.uBreath.value = awake * (0.5 + 0.5 * Math.sin(this.clock * 0.0027)) * 0.05;
+    this.moves.uBend.value = (actor.mirror ? -1 : 1) * actor.bend + alive * Math.sin(this.clock * 0.0017) * 0.02;
     const w = worldH * this.gif.width / this.gif.height;
     this.root.position.copy(actor.pos).add(actor.offset);
     this.root.position.y += actor.rise - drop * s;
-    this.root.rotation.set(0, Math.atan2(camera.position.x - this.root.position.x, camera.position.z - this.root.position.z), -THREE.MathUtils.degToRad(actor.rot));
-    this.mesh.scale.set(w * s * (actor.mirror ? -1 : 1) / actor.squash, worldH * s * actor.squash, 1);
+    this.root.rotation.set(0, Math.atan2(camera.position.x - this.root.position.x, camera.position.z - this.root.position.z) + actor.yaw, -THREE.MathUtils.degToRad(actor.rot + sway));
+    this.mesh.scale.set(w * s * (actor.mirror ? -1 : 1) / (actor.squash * breath), worldH * s * actor.squash * breath, worldH * s);
+    this.moves.uFlip.value = actor.mirror ? -1 : 1;
     const bright = Number((/brightness\(([\d.]+)\)/.exec(actor.filter) || [])[1] || 1);
-    this.material.emissiveIntensity = 0.35 + (bright - 1) * 0.5;
-    this.material.color.set(/sepia/.test(actor.filter) ? '#ff7070' : '#ffffff');
+    this.material.emissiveIntensity = this.glow + (bright - 1) * 0.5;
+    this.material.color.set(/sepia/.test(actor.filter) ? '#ff7070' : TINTS[actor.status] || '#ffffff');
+    this.material.emissive.set(actor.status === 'frozen' ? '#bfe9ff' : '#ffffff');
     this.material.transparent = actor.opacity < 0.999;
     this.material.opacity = actor.opacity;
     this.material.alphaTest = 0.5 * Math.max(actor.opacity, 0.02);   // fade smoothly instead of vanishing at half
@@ -116,5 +192,6 @@ export class SpriteCard {
     this.mesh.geometry.dispose();
     this.material.dispose();
     this.texture.dispose();
+    this.relief?.dispose();
   }
 }

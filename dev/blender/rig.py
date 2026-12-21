@@ -6,7 +6,9 @@ way it poses the built-in primitive figure, and the clip values below are the
 same radians battle3d.js uses (x pitches forward/back, y turns, z tilts out).
 The figure faces -Y in Blender, which is +Z (toward the camera) in the game.
 """
+import json
 import math
+import struct
 
 import bpy
 from mathutils import Matrix, Vector
@@ -29,6 +31,7 @@ JOINTS = [
 ]
 HAND = (0.248, 0, 0.653)   # where the pokeball sits, in the right palm
 ELBOW_Z, KNEE_Z = 0.967, 0.442
+THROW_SECONDS = 1.2
 FPS = 50                   # 0.46 s release lands exactly on frame 23
 
 # Overhand throw, 1.2 s: wind-up (arm cocked behind the head, front leg
@@ -164,10 +167,10 @@ def bind(obj, arm, vertex_parts):
     obj.modifiers.new('Armature', 'ARMATURE').object = arm
 
 
-def add_clips(arm):
+def add_clips(arm, clips=CLIPS):
     """Key every clip into its own action and park each on an NLA track."""
     arm.animation_data_create()
-    for name, channels in CLIPS.items():
+    for name, channels in clips.items():
         action = bpy.data.actions.new(name)
         arm.animation_data.action = action
         for bone, keys in channels.items():
@@ -185,3 +188,27 @@ def add_clips(arm):
     for pb in arm.pose.bones:
         pb.location = (0, 0, 0)
         pb.rotation_euler = (0, 0, 0)
+
+
+def check(path, max_triangles, max_bytes, nodes):
+    """Read the .glb back: triangles, bytes, and every problem with it."""
+    data = open(path, 'rb').read()
+    (json_len,) = struct.unpack_from('<I', data, 12)
+    gltf = json.loads(data[20:20 + json_len])
+    acc = gltf['accessors']
+    triangles = sum(acc[p['indices']]['count'] // 3 for m in gltf['meshes'] for p in m['primitives'])
+    names = {n.get('name') for n in gltf['nodes']}
+    clips = {a['name']: max(acc[s['input']]['max'][0] for s in a['samplers']) for a in gltf.get('animations', [])}
+    problems = []
+    if triangles > max_triangles:
+        problems.append(f'{triangles} triangles, budget {max_triangles}')
+    if len(data) > max_bytes:
+        problems.append(f'{len(data)} bytes, budget {max_bytes}')
+    if set(nodes) - names:
+        problems.append(f'missing joints {sorted(set(nodes) - names)}')
+    if abs(clips.get('Throw', 0) - THROW_SECONDS) > 0.01:
+        problems.append(f'Throw clip should last {THROW_SECONDS} s, clips are {clips}')
+    for name in ('Idle', 'Cheer', 'Slump'):
+        if name not in clips:
+            problems.append(f'no {name} clip, clips are {clips}')
+    return triangles, len(data), problems

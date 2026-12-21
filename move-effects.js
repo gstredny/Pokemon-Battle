@@ -1,232 +1,325 @@
-// One 3D effect per move type, played by battle3d.js when a Pokemon attacks.
-// Each recipe gets the toolkit `fx` (scene, camera, timeline, effects), the
-// attacker's point `a` and the target's point `b`, and resolves when its
-// attack arrives; `impact(type)` is the burst on the target when it hits.
+// What each move looks like. A move has a type (its colours and matter: fire,
+// water, leaves...) and a style (how it travels: a stream, a beam, a bolt from
+// the sky, a charge at the foe...). `moveStyle` picks the style from the move's
+// name, so Thunder strikes from above and Quick Attack is a dash; a kid's own
+// move gets one from the words in its name. `travel` plays the flight and
+// resolves when it arrives; `impact` is what happens to the target.
 // On a miss the caller passes a `b` past the target, so the attack flies by.
 import * as THREE from './vendor/three.min.js';
-import { burst, discard, feather, fly, glowSprite, leaf, ring, star, trail } from './effect-kit.js';
+import { beam, burst, charge, discard, dust, fly, glowSprite, lightning, mark, ring, rubble, slash, stream, trail } from './effect-kit.js';
 
-const V = (x, y, z) => new THREE.Vector3(x, y, z);
+const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
+const rand = (a, b) => a + Math.random() * (b - a);
+const onGround = p => V(p.x, 0.05, p.z);
 
-// A stream of things launched one after another from a to b.
+// core: the hottest colour; main; deep: what it cools to. cell: the speck's picture (particles.js).
+export const LOOKS = {
+  fire: { core: '#fff3b0', main: '#ff8a1f', deep: '#c22a00', cell: 'smoke', smoke: '#2e2420', mark: 'scorch' },
+  water: { core: '#e8fbff', main: '#3fa9ff', deep: '#0a4fae', cell: 'drop', mark: 'wet' },
+  electric: { core: '#ffffff', main: '#ffe23a', deep: '#ff9d00', cell: 'spark', mark: 'scorch' },
+  grass: { core: '#e4ffb0', main: '#5dd84a', deep: '#1e7a2a', cell: 'leaf' },
+  ice: { core: '#ffffff', main: '#8fe6ff', deep: '#3a9be0', cell: 'flake', mark: 'frost', rubble: '#a8e8ff' },
+  psychic: { core: '#ffe0f4', main: '#ff5cb8', deep: '#8a2be2', cell: 'dot' },
+  ghost: { core: '#d8c0ff', main: '#8a4dff', deep: '#2a0a55', cell: 'smoke', smoke: '#1c0f30' },
+  dragon: { core: '#e0e8ff', main: '#6f6bff', deep: '#2a1fb0', cell: 'smoke' },
+  fighting: { core: '#fff0d8', main: '#ff6a3a', deep: '#a01808', cell: 'spark', mark: 'crack', rubble: '#8a7a64' },
+  normal: { core: '#ffffff', main: '#f2ead8', deep: '#a09480', cell: 'spark' },
+  rock: { core: '#f0dcb8', main: '#b8966a', deep: '#5a4632', cell: 'dot', smoke: '#8a7a64', mark: 'crack', rubble: '#85745c' },
+  ground: { core: '#ffe4b0', main: '#d29a54', deep: '#6b4420', cell: 'dot', smoke: '#b08a58', mark: 'crack', rubble: '#a07a48' },
+  poison: { core: '#f4c8ff', main: '#b84ae0', deep: '#5a1080', cell: 'drop', mark: 'ooze' },
+  flying: { core: '#ffffff', main: '#cfe4ff', deep: '#8fb0e0', cell: 'feather' },
+  bug: { core: '#f4ffb0', main: '#b4e02a', deep: '#5a7a08', cell: 'dot' },
+  fairy: { core: '#ffffff', main: '#ff9ad5', deep: '#d04a9a', cell: 'star' },
+  steel: { core: '#ffffff', main: '#cfdcec', deep: '#7890a8', cell: 'spark' },
+  dark: { core: '#b49ae8', main: '#5a38a0', deep: '#120820', cell: 'smoke', smoke: '#140c20' },
+};
+const lookOf = type => LOOKS[type] || LOOKS.normal;
+
+const STYLES = {
+  dash: ['Quick Attack', 'Extreme Speed', 'Dragon Claw', 'Flare Blitz', 'Wild Charge', 'Superpower', 'Iron Tail', 'Drill Peck', 'Waterfall', 'Crunch', 'Dynamic Punch', 'Cross Chop', 'Megahorn', 'Outrage', 'Fire Punch', 'Body Slam', 'Seismic Toss', 'Iron Head', 'X-Scissor', 'Aerial Ace', 'Night Slash', 'Sky Attack', 'Struggle'],
+  beam: ['Solar Beam', 'Ice Beam', 'Hydro Pump', 'Flash Cannon', 'Psystrike'],
+  bolt: ['Thunder', 'Mega Shock', 'Thunder Squish', 'Thunder Spikes', 'Thunder Tweet'],
+  orb: ['Shadow Ball', 'Aura Sphere', 'Focus Blast', 'Sludge Bomb', 'Moonblast', 'Lava Hug'],
+  quake: ['Earthquake', 'Earth Power', 'Mud Quake'],
+  wave: ['Surf', 'Sludge Wave', 'Sonic Wave', 'Heat Wave', 'Chilly Wave'],
+  storm: ['Hurricane', 'Blizzard', 'Leaf Storm', 'Air Slash'],
+  rockfall: ['Rock Slide', 'Stone Edge', 'Boulder Throw', 'Stealth Rock', 'Crystal Crash'],
+  blast: ['Explosion'],
+};
+const NAMED = Object.fromEntries(Object.entries(STYLES).flatMap(([style, names]) => names.map(n => [n, style])));
+const WORDS = [
+  [/peck|kick|hug|dive|tail|slam|slap|swipe|whip|torpedo|tentacle|poke|flick|dash|hop|flap|grab|chomp|punch|bite|claw|bash|crash/i, 'dash'],
+  [/quake/i, 'quake'], [/wave/i, 'wave'], [/storm|wind|gust/i, 'storm'], [/thunder|shock/i, 'bolt'], [/beam|cannon|ray/i, 'beam'], [/ball|bomb|sphere/i, 'orb'], [/boulder|rock/i, 'rockfall'],
+];
+export function moveStyle({ name = '' } = {}) {
+  return NAMED[name] || WORDS.find(([words]) => words.test(name))?.[1] || 'stream';
+}
+
+// Things launched one after another from a to b.
 async function volley(fx, a, b, count, gap, make, opts) {
   const flights = [];
   for (let i = 0; i < count; i++) {
     const obj = make(i);
-    flights.push(fly(fx, obj, a, b, opts).then(() => discard(obj)));
+    flights.push(fly(fx, obj, a, b.clone().add(V(rand(-0.3, 0.3), rand(-0.3, 0.3), rand(-0.3, 0.3))), opts).then(() => discard(obj)));
     await fx.timeline.wait(gap);
   }
-  await Promise.all(flights);
+  await flights[0];
 }
 
-// Jagged lightning between two points, redrawn every frame for the flicker.
-function lightning(fx, a, b, duration, color = '#fff59a') {
-  const n = 12;
-  const geo = new THREE.BufferGeometry();
-  const pts = new Float32Array((n + 1) * 3);
-  geo.setAttribute('position', new THREE.BufferAttribute(pts, 3));
-  const bolt = new THREE.Line(geo, new THREE.LineBasicMaterial({ color, transparent: true, blending: THREE.AdditiveBlending }));
-  const glow = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.8 }));
-  // Lines are one pixel wide on phones, so glowing beads along the bolt give it body.
-  const beads = Array.from({ length: n + 1 }, () => glowSprite(color, 0.45));
-  fx.scene.add(bolt, glow, ...beads);
-  const p = new THREE.Vector3();
-  return fx.timeline.tween(duration, k => {
-    for (let i = 0; i <= n; i++) {
-      p.lerpVectors(a, b, i / n);
-      const j = i === 0 || i === n ? 0 : 0.45;
-      p.x += (Math.random() - 0.5) * j; p.y += (Math.random() - 0.5) * j; p.z += (Math.random() - 0.5) * j;
-      pts.set([p.x, p.y, p.z], i * 3);
-      beads[i].position.copy(p);
-    }
-    geo.attributes.position.needsUpdate = true;
-    const o = Math.random() < 0.2 ? 0.2 : 1 - k * 0.6;
-    bolt.material.opacity = glow.material.opacity = o;
-    beads.forEach(b => { b.material.opacity = o; });
-  }).then(() => { discard(bolt); glow.parent?.remove(glow); glow.material.dispose(); beads.forEach(discard); });
-}
+const solid = (geo, color, extra = {}) => { const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color, roughness: 0.9, flatShading: true, ...extra })); m.castShadow = true; return m; };
 
-export const MOVE_EFFECTS = {
-  // A roaring stream of flame that ends in a fireball.
-  async fire(fx, a, b) {
-    await volley(fx, a, b, 14, 0.025, () => glowSprite(Math.random() < 0.5 ? '#ff7a1a' : '#ffd23a', 0.7), {
-      duration: 0.35, arc: 0.25, each: (k, s) => { s.scale.setScalar(0.4 + k * 1.1); s.material.opacity = 1 - k * 0.3; },
-    });
+// The plain way each type attacks: what comes out of the Pokemon and flies across.
+const STREAMS = {
+  fire(fx, a, b, p) {
+    stream(fx, a, b, { duration: 0.6, travel: 0.36, rate: 150, spread: 0.5 * p, color: '#ffd25a', end: '#d02a00', size: 0.3 * p, grow: 4.2, cell: 'smoke', spin: 3 });
+    stream(fx, a, b, { duration: 0.6, travel: 0.33, rate: 60, spread: 0.2, color: '#fff3b0', end: '#ff8a1f', size: 0.3 * p, grow: 2 });
+    stream(fx, a, b, { duration: 0.7, travel: 0.5, rate: 26, spread: 0.7, color: '#4a3a34', end: '#1a1412', size: 0.5, grow: 3, cell: 'smoke', pool: 'mix', strength: 0.4 });
+    return fx.timeline.wait(0.36);
   },
-  // A stream of water drops, then a splash.
-  async water(fx, a, b) {
-    const drop = () => new THREE.Mesh(new THREE.SphereGeometry(0.19, 10, 8), new THREE.MeshStandardMaterial({ color: '#4fb8ff', roughness: 0.05, transparent: true, opacity: 0.85, emissive: '#0a4a8a' }));
-    await volley(fx, a, b, 12, 0.03, drop, { duration: 0.4, arc: 0.7, each: (k, m) => m.scale.set(1, 1 + k, 1) });
+  water(fx, a, b, p) {
+    stream(fx, a, b, { duration: 0.55, travel: 0.38, rate: 190, spread: 0.3 * p, arc: 0.12, color: '#e0f6ff', end: '#2a86e0', size: 0.24 * p, grow: 1.5, cell: 'drop', pool: 'mix', strength: 0.9 });
+    stream(fx, a, b, { duration: 0.55, travel: 0.38, rate: 60, spread: 0.2, arc: 0.12, color: '#6fc4ff', size: 0.3 * p, grow: 1.4 });
+    return fx.timeline.wait(0.38);
   },
-  // Lightning from the attacker to the target.
-  async electric(fx, a, b) {
-    const stop = trail(fx, () => a, { color: '#fff59a', size: 0.4, life: 0.25, spread: 0.6 });
-    await lightning(fx, a, b, 0.45);
-    stop();
+  async electric(fx, a, b, p) {
+    burst(fx, a, { color: '#ffe23a', count: 14, speed: 4, life: 0.3, size: 0.3, cell: 'spark', spin: 9 });
+    lightning(fx, a, b, { duration: 0.42, width: 0.09 * p });
+    lightning(fx, a, b, { duration: 0.34, width: 0.05 * p, color: '#ffb020', forks: 1 });
+    await fx.timeline.wait(0.12);
   },
-  // Spinning leaves swirling across.
-  async grass(fx, a, b) {
-    await volley(fx, a, b, 10, 0.04, i => {
-      const s = glowSprite(i % 2 ? '#5dd84a' : '#2ea043', 0.45, leaf());
-      s.material.blending = THREE.NormalBlending;
-      s.material.rotation = Math.random() * 6;
-      return s;
-    }, { duration: 0.5, arc: 0.9, each: (k, s) => { s.material.rotation += 0.35; s.position.y += Math.sin(k * 12) * 0.2; } });
+  grass(fx, a, b, p) {
+    stream(fx, a, b, { duration: 0.5, travel: 0.42, rate: 80, spread: 0.55 * p, arc: 0.18, color: '#8aea5a', end: '#2a8a30', size: 0.34, grow: 1, cell: 'leaf', spin: 14, pool: 'mix' });
+    stream(fx, a, b, { duration: 0.5, travel: 0.42, rate: 40, spread: 0.4, arc: 0.18, color: '#c8ff8a', size: 0.16 });
+    return fx.timeline.wait(0.42);
   },
-  // Sharp ice shards, glassy and cold.
-  async ice(fx, a, b) {
-    const shard = () => {
-      const m = new THREE.Mesh(new THREE.OctahedronGeometry(0.16), new THREE.MeshStandardMaterial({ color: '#bff4ff', emissive: '#3aa9d8', emissiveIntensity: 0.6, roughness: 0.1, transparent: true, opacity: 0.9 }));
-      m.scale.set(0.6, 2.2, 0.6);
-      return m;
-    };
-    const stop = trail(fx, () => a, { color: '#dffbff', size: 0.3, life: 0.5, map: star(), spread: 0.5 });
-    await volley(fx, a, b, 7, 0.05, shard, { duration: 0.35, arc: 0.3, each: (k, m) => { m.lookAt(b); m.rotateX(Math.PI / 2); } });
-    stop();
+  async ice(fx, a, b, p) {
+    stream(fx, a, b, { duration: 0.5, travel: 0.4, rate: 90, spread: 0.6, color: '#e8fbff', end: '#6fc8f0', size: 0.22, grow: 1.4, cell: 'flake', spin: 5 });
+    const shard = () => { const m = solid(new THREE.OctahedronGeometry(0.17 * p), '#bff4ff', { emissive: '#3aa9d8', emissiveIntensity: 0.6, roughness: 0.1 }); m.scale.set(0.55, 2.4, 0.55); return m; };
+    await volley(fx, a, b, 7, 0.045, shard, { duration: 0.32, arc: 0.25, each: (k, m) => { m.lookAt(b); m.rotateX(Math.PI / 2); } });
   },
-  // Pink rings of mind power rolling toward the target.
   async psychic(fx, a, b) {
-    for (let i = 0; i < 4; i++) {
-      const at = new THREE.Vector3().lerpVectors(a, b, 0.2 + i * 0.25);
-      ring(fx, at, { color: '#ff6eb4', from: 0.4, to: 1.4, duration: 0.45, flat: false });
-      await fx.timeline.wait(0.08);
+    for (let i = 0; i < 6; i++) {
+      ring(fx, V().lerpVectors(a, b, 0.12 + i * 0.17), { color: i % 2 ? '#ff5cb8' : '#b05cff', from: 0.25, to: 1.5, duration: 0.5, flat: false, width: 0.12 });
+      await fx.timeline.wait(0.055);
     }
-    await fx.timeline.wait(0.15);
   },
-  // A wobbling shadow ball with wisps.
-  async ghost(fx, a, b) {
-    const ball = new THREE.Group();
-    ball.add(new THREE.Mesh(new THREE.SphereGeometry(0.32, 16, 12), new THREE.MeshBasicMaterial({ color: '#2a1440' })));
-    ball.add(glowSprite('#9b6bff', 1.2));
-    const stop = trail(fx, () => ball.position, { color: '#8a5cff', size: 0.5, life: 0.5, rise: 0.8 });
-    await fly(fx, ball, a, b, { duration: 0.6, arc: 0.4, each: k => { ball.position.x += Math.sin(k * 18) * 0.15; ball.position.y += Math.cos(k * 14) * 0.12; } });
-    stop();
-    discard(ball);
-  },
-  // A twisting dragon of purple and blue energy.
-  async dragon(fx, a, b) {
-    const head = glowSprite('#9a6bff', 1.4);
-    const stop = trail(fx, () => head.position, { color: '#5b8cff', size: 0.85, life: 0.4, every: 0.012 });
-    await fly(fx, head, a, b, { duration: 0.55, arc: 1.0, each: k => { head.position.x += Math.sin(k * 20) * 0.35; head.position.z += Math.cos(k * 20) * 0.35; } });
-    stop();
+  async ghost(fx, a, b, p) { await orb(fx, 'ghost', a, b, p); },
+  async dragon(fx, a, b, p) {
+    const head = glowSprite('#9a8cff', 1.1 * p);
+    const stops = [0, Math.PI].map(turn => {
+      let k = 0;
+      return trail(fx, () => { k += 0.11; return head.position.clone().add(V(Math.sin(k * 3 + turn) * 0.42, Math.cos(k * 3 + turn) * 0.42, 0)); }, { color: turn ? '#ff7ad8' : '#5b8cff', end: '#2a1fb0', size: 0.55 * p, grow: 0.3, life: 0.45, every: 0.006, rise: 0 });
+    });
+    await fly(fx, head, a, b, { duration: 0.48, arc: 0.7 });
+    stops.forEach(s => s());
     discard(head);
   },
-  // A rushing punch: the attacker's own lunge, and a shockwave ahead of it.
-  async fighting(fx, a, b) {
-    const fist = glowSprite('#ff5a3a', 1.0, star());
-    await fly(fx, fist, a, b, { duration: 0.22, arc: 0.1, each: (k, s) => s.material.rotation = k * 3 });
-    discard(fist);
-  },
-  // A plain, strong hit.
-  async normal(fx, a, b) {
-    const s = glowSprite('#ffffff', 0.8, star());
-    await fly(fx, s, a, b, { duration: 0.3, arc: 0.4, each: (k, sp) => sp.material.rotation = k * 4 });
+  async normal(fx, a, b, p) {
+    const s = glowSprite('#ffffff', 0.9 * p, 'star');
+    const stop = trail(fx, () => s.position, { color: '#fff6dc', size: 0.4, cell: 'star', rise: 0 });
+    await fly(fx, s, a, b, { duration: 0.3, arc: 0.3, each: (k, sp) => { sp.material.rotation = k * 9; } });
+    stop();
     discard(s);
   },
-  // Rocks hurled in an arc.
-  async rock(fx, a, b) {
-    const stone = () => {
-      const m = new THREE.Mesh(new THREE.DodecahedronGeometry(0.28 + Math.random() * 0.12, 0), new THREE.MeshStandardMaterial({ color: '#8a7a64', roughness: 0.95, flatShading: true }));
-      m.castShadow = true;
-      return m;
-    };
-    await volley(fx, a, b, 4, 0.09, stone, { duration: 0.5, arc: 1.4, each: (k, m) => { m.rotation.x += 0.2; m.rotation.z += 0.15; } });
+  async rock(fx, a, b, p) {
+    await volley(fx, a, b, 5, 0.07, () => solid(new THREE.DodecahedronGeometry(rand(0.16, 0.34) * p, 0), '#8a7a64'), { duration: 0.46, arc: 1.2, each: (k, m) => { m.rotation.x += 0.2; m.rotation.z += 0.15; } });
   },
-  // The ground cracks open toward the target in a line of spikes.
-  async ground(fx, a, b) {
-    const n = 7;
-    for (let i = 1; i <= n; i++) {
-      const p = new THREE.Vector3().lerpVectors(a, b, i / n);
-      p.y = 0;
-      const spike = new THREE.Mesh(new THREE.ConeGeometry(0.28, 1, 6), new THREE.MeshStandardMaterial({ color: '#b08850', roughness: 1, flatShading: true }));
-      spike.position.copy(p);
-      spike.castShadow = true;
-      fx.scene.add(spike);
-      fx.timeline.tween(0.5, k => {
-        const up = k < 0.3 ? k / 0.3 : 1 - (k - 0.3) / 0.7;
-        spike.scale.set(1, Math.max(0.01, up * (0.8 + i * 0.12)), 1);
-        spike.position.y = up * 0.35;
-      }).then(() => discard(spike));
-      burst(fx, p, { color: '#c9a06a', count: 5, speed: 1.5, life: 0.5, size: 0.35, gravity: 3 });
+  ground(fx, a, b, p) { return quake(fx, 'ground', a, b, p * 0.7); },
+  poison(fx, a, b, p) {
+    stream(fx, a, b, { duration: 0.5, travel: 0.45, rate: 85, spread: 0.45, arc: 0.3, color: '#e08aff', end: '#6a1a90', size: 0.32 * p, grow: 1.2, cell: 'drop', pool: 'mix' });
+    stream(fx, a, b, { duration: 0.5, travel: 0.45, rate: 40, spread: 0.3, arc: 0.3, color: '#b84ae0', size: 0.4, grow: 1.6, cell: 'smoke' });
+    return fx.timeline.wait(0.45);
+  },
+  async flying(fx, a, b, p) {
+    for (let i = 0; i < 4; i++) {
+      const blade = new THREE.Mesh(new THREE.TorusGeometry(0.62 * p, 0.05, 5, 26, Math.PI * 0.8), new THREE.MeshBasicMaterial({ color: '#e8f4ff', transparent: true, opacity: 0.9, depthWrite: false }));
+      fly(fx, blade, a, b, { duration: 0.3, arc: rand(-0.2, 0.5), each: (k, m) => { m.rotation.z += 0.5; m.material.opacity = 0.9 - k * 0.5; } }).then(() => discard(blade));
       await fx.timeline.wait(0.05);
     }
+    stream(fx, a, b, { duration: 0.25, travel: 0.34, rate: 60, spread: 0.7, color: '#ffffff', size: 0.34, cell: 'feather', spin: 8, pool: 'mix' });
+    await fx.timeline.wait(0.12);
   },
-  // Purple sludge bubbles that pop on the target.
-  async poison(fx, a, b) {
-    const bubble = () => new THREE.Mesh(new THREE.SphereGeometry(0.15 + Math.random() * 0.1, 12, 10), new THREE.MeshStandardMaterial({ color: '#b04ad8', roughness: 0.2, transparent: true, opacity: 0.8, emissive: '#4a1060' }));
-    await volley(fx, a, b, 8, 0.05, bubble, { duration: 0.5, arc: 0.9, each: (k, m) => m.scale.setScalar(0.8 + Math.sin(k * 20) * 0.15) });
+  bug(fx, a, b, p) {
+    stream(fx, a, b, { duration: 0.5, travel: 0.46, rate: 110, spread: 0.8 * p, arc: 0.12, color: '#e8ff7a', end: '#7aa010', size: 0.2, grow: 1.1 });
+    stream(fx, a, b, { duration: 0.4, travel: 0.34, rate: 40, spread: 0.2, color: '#f4ffb0', size: 0.3, grow: 0.3, cell: 'spark' });
+    return fx.timeline.wait(0.4);
   },
-  // A gust of wind with feathers riding it.
-  async flying(fx, a, b) {
-    for (let i = 0; i < 3; i++) {
-      const gust = new THREE.Mesh(new THREE.TorusGeometry(0.6, 0.1, 6, 24, Math.PI), new THREE.MeshBasicMaterial({ color: '#e8f4ff', transparent: true, opacity: 0.85 }));
-      gust.lookAt(b);
-      fly(fx, gust, a, b, { duration: 0.35, arc: 0.3, each: (k, m) => { m.rotation.z += 0.4; m.material.opacity = 0.8 - k * 0.5; } }).then(() => discard(gust));
-      await fx.timeline.wait(0.06);
-    }
-    await volley(fx, a, b, 5, 0.03, () => { const s = glowSprite('#ffffff', 0.35, feather()); s.material.blending = THREE.NormalBlending; return s; }, { duration: 0.35, arc: 0.5, each: (k, s) => s.material.rotation += 0.3 });
+  fairy(fx, a, b, p) {
+    stream(fx, a, b, { duration: 0.5, travel: 0.45, rate: 75, spread: 0.6 * p, arc: 0.22, color: '#ffffff', end: '#ff6ac0', size: 0.36, grow: 0.7, cell: 'star', spin: 7 });
+    stream(fx, a, b, { duration: 0.5, travel: 0.45, rate: 60, spread: 0.4, arc: 0.22, color: '#ff9ad5', size: 0.2 });
+    return fx.timeline.wait(0.45);
   },
-  // A buzzing swarm of little bugs.
-  async bug(fx, a, b) {
-    await volley(fx, a, b, 22, 0.015, () => glowSprite('#c8f04a', 0.32), {
-      duration: 0.55, arc: 0.6, each: (k, s) => { s.position.x += (Math.random() - 0.5) * 0.5; s.position.y += (Math.random() - 0.5) * 0.4; },
+  async steel(fx, a, b, p) {
+    const shard = () => solid(new THREE.TetrahedronGeometry(0.26 * p), '#eef4fa', { metalness: 0.7, roughness: 0.2, emissive: '#8aa0b8', emissiveIntensity: 0.4 });
+    await volley(fx, a, b, 7, 0.045, shard, { duration: 0.3, arc: 0.25, each: (k, m) => { m.rotation.x += 0.4; m.rotation.y += 0.3; } });
+  },
+  dark(fx, a, b, p) {
+    stream(fx, a, b, { duration: 0.5, travel: 0.38, rate: 60, spread: 0.6, color: '#2a1840', end: '#0a0414', size: 0.5 * p, grow: 2.6, cell: 'smoke', pool: 'mix', strength: 0.8, spin: 3 });
+    stream(fx, a, b, { duration: 0.5, travel: 0.36, rate: 50, spread: 0.3, color: '#a07aff', end: '#3a1a7a', size: 0.26 });
+    return fx.timeline.wait(0.38);
+  },
+};
+STREAMS.fighting = STREAMS.normal;
+
+// A ball of the type's energy that swells, flies and drags a tail.
+async function orb(fx, type, a, b, p) {
+  const l = lookOf(type);
+  const ball = new THREE.Group();
+  ball.add(new THREE.Mesh(new THREE.SphereGeometry(0.26 * p, 18, 14), new THREE.MeshBasicMaterial({ color: type === 'ghost' || type === 'dark' ? '#1a0a30' : l.main })), glowSprite(l.main, 1.5 * p), glowSprite(l.core, 0.65 * p));
+  const stop = trail(fx, () => ball.position, { color: l.main, end: l.deep, size: 0.55 * p, grow: 0.2, life: 0.45, every: 0.008, rise: 0.3, cell: l.cell === 'smoke' ? 'smoke' : 'dot', spread: 0.16 });
+  await fly(fx, ball, a, b, { duration: 0.46, arc: 0.35, ease: t => t * t * 0.6 + t * 0.4, each: k => { ball.position.x += Math.sin(k * 16) * 0.1; ball.children[1].material.rotation += 0.2; ball.scale.setScalar(1 + Math.sin(k * 40) * 0.08); } });
+  stop();
+  discard(ball);
+}
+
+// The ground heaves and splits in a line toward the target.
+async function quake(fx, type, a, b, p) {
+  const l = lookOf(type), n = 8;
+  for (let i = 1; i <= n; i++) {
+    const at = V().lerpVectors(a, b, i / n).setY(0);
+    const spike = solid(new THREE.ConeGeometry(0.3 * p, 1.1, 5), l.main, { roughness: 1 });
+    spike.position.copy(at);
+    spike.rotation.set(rand(-0.25, 0.25), rand(0, 6), rand(-0.25, 0.25));
+    fx.scene.add(spike);
+    fx.timeline.tween(0.6, k => {
+      const up = k < 0.22 ? k / 0.22 : 1 - (k - 0.22) / 0.78;
+      spike.scale.set(1, Math.max(0.01, up * (0.8 + i * 0.14) * p), 1);
+      spike.position.y = up * 0.4 * p;
+    }).then(() => discard(spike));
+    dust(fx, at, { color: l.smoke || '#b08a58', count: 5, speed: 1.6, size: 0.5 });
+    if (i % 3 === 0) { mark(fx, at, 'crack', 0.9 * p, 4); rubble(fx, at, { color: l.rubble || '#8a7a64', count: 4, speed: 3.2, size: 0.1 }); }
+    fx.shake(0.45 * p);
+    await fx.timeline.wait(0.045);
+  }
+}
+
+const TRAVEL = {
+  stream: (fx, type, a, b, p) => (STREAMS[type] || STREAMS.normal)(fx, a, b, p),
+  orb,
+  quake,
+  async beam(fx, type, a, b, p) {
+    const l = lookOf(type);
+    await charge(fx, a, l.main, { time: 0.3, count: 26 });
+    fx.shake(0.35);
+    const { landed } = beam(fx, a, b, { color: l.main, core: l.core, width: 0.34 * p, duration: 0.62 });
+    stream(fx, a, b, { duration: 0.5, travel: 0.3, rate: 80, spread: 0.45, color: l.core, end: l.main, size: 0.22, grow: 1.2, cell: l.cell === 'leaf' ? 'dot' : l.cell });
+    await landed;
+  },
+  // Clouds of light gather overhead, then it comes straight down.
+  async bolt(fx, type, a, b, p) {
+    const l = lookOf(type), top = V(b.x + 0.5, 9, b.z - 0.5);
+    charge(fx, a, l.main, { time: 0.25 });
+    for (let i = 0; i < 12; i++) fx.particles.add.emit(V(b.x + rand(-1.4, 1.4), rand(4.6, 6), b.z + rand(-1, 1)), V(rand(-0.4, 0.4), 0, 0), { color: l.main, end: l.deep, size: 0.9, grow: 1.6, life: 0.5, cell: 'smoke', strength: 0.5 });
+    await fx.timeline.wait(0.28);
+    lightning(fx, top, b, { duration: 0.4, width: 0.2 * p, jag: 0.9, color: l.main, forks: 3 });
+    fx.timeline.wait(0.09).then(() => lightning(fx, V(b.x - 1, 9, b.z), b, { duration: 0.3, width: 0.1 * p, jag: 0.9, color: l.deep }));
+    await fx.timeline.wait(0.04);
+  },
+  // A wall of water (or sludge, heat, sound) rolls over the target.
+  async wave(fx, type, a, b, p) {
+    const l = lookOf(type), way = V().subVectors(b, a).setY(0).normalize(), side = V(-way.z, 0, way.x);
+    const start = onGround(a).addScaledVector(way, 0.3), end = onGround(b).addScaledVector(way, 0.8), at = V();
+    const wall = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 1.0, 3.8, 20, 1, true, -0.4, Math.PI * 0.95), new THREE.MeshStandardMaterial({ color: l.main, transparent: true, opacity: type === 'fire' ? 0.25 : 0.6, roughness: 0.08, emissive: l.deep, emissiveIntensity: 0.6, side: THREE.DoubleSide, depthWrite: false }));
+    wall.quaternion.setFromUnitVectors(V(0, 1, 0), side);
+    wall.renderOrder = 4;
+    fx.scene.add(wall);
+    const roll = fx.timeline.tween(0.62, k => {
+      at.lerpVectors(start, end, k);
+      const up = Math.sin(Math.min(k * 1.25, 1) * Math.PI * 0.62);
+      wall.position.copy(at).setY(-0.35 + up * 0.5 * p);
+      wall.scale.set(p * (0.5 + up), 0.7 + up * 0.5, p * (0.4 + up));
+      wall.material.opacity = (type === 'fire' ? 0.25 : 0.6) * (k > 0.8 ? (1 - k) / 0.2 : 1);
+      for (let i = 0; i < 4; i++) {
+        const s = rand(-1.9, 1.9);
+        const q = at.clone().addScaledVector(side, s).setY(rand(0.1, 1.7 * up * p));
+        fx.particles[type === 'fire' ? 'add' : 'mix'].emit(q, way.clone().multiplyScalar(rand(1.5, 4)).setY(rand(0.6, 2.4)), { color: l.core, end: l.main, size: rand(0.15, 0.4), grow: 1.4, life: 0.5, gravity: 6, cell: l.cell });
+      }
     });
+    roll.then(() => discard(wall));
+    await fx.timeline.wait(0.46);
   },
-  // Pink sparkles and stars.
-  async fairy(fx, a, b) {
-    await volley(fx, a, b, 12, 0.03, i => glowSprite(i % 2 ? '#ff9ad5' : '#fff0fa', 0.4, star()), { duration: 0.5, arc: 0.8, each: (k, s) => s.material.rotation += 0.2 });
+  // A whirlwind of the type's matter closes round the target.
+  async storm(fx, type, a, b, p) {
+    const l = lookOf(type), at = onGround(a), start = onGround(a), end = onGround(b);
+    const pool = fx.particles[['ice', 'electric', 'fire'].includes(type) ? 'add' : 'mix'];
+    let spinning = 0;
+    fx.effects.push(dt => {
+      spinning += dt;
+      const k = Math.min(spinning / 0.5, 1);
+      at.lerpVectors(start, end, k);
+      for (let i = 0; i < 6; i++) {
+        const h = Math.random() ** 0.8 * 3.4, r = (0.35 + h * 0.36) * p, turn = spinning * 13 + i * 1.05 + h;
+        const q = V(at.x + Math.cos(turn) * r, h, at.z + Math.sin(turn) * r);
+        pool.emit(q, V(-Math.sin(turn) * 5, 1.2, Math.cos(turn) * 5), { color: i % 2 ? l.core : l.main, end: l.deep, size: rand(0.2, 0.45), life: 0.35, cell: i % 3 ? l.cell : 'smoke', spin: 9, strength: 0.8 });
+      }
+      return spinning < 0.95;
+    });
+    await fx.timeline.wait(0.52);
   },
-  // Silver shards, like metal stars.
-  async steel(fx, a, b) {
-    const shard = () => new THREE.Mesh(new THREE.TetrahedronGeometry(0.32), new THREE.MeshStandardMaterial({ color: '#eef4fa', metalness: 0.6, roughness: 0.2, emissive: '#8aa0b8', emissiveIntensity: 0.6 }));
-    await volley(fx, a, b, 6, 0.05, shard, { duration: 0.35, arc: 0.3, each: (k, m) => { m.rotation.x += 0.4; m.rotation.y += 0.3; } });
+  // Boulders drop out of the sky.
+  async rockfall(fx, type, a, b, p) {
+    const l = lookOf(type), n = 6;
+    dust(fx, a, { color: l.smoke || '#8a7a64', count: 8, speed: 1.5 });
+    for (let i = 0; i < n; i++) {
+      const land = V(b.x + rand(-0.9, 0.9), 0.3, b.z + rand(-0.6, 0.6));
+      const stone = solid(new THREE.DodecahedronGeometry(rand(0.26, 0.52) * p, 0), l.rubble || '#85745c');
+      fly(fx, stone, V(land.x - 1.2, 7.5, land.z - 0.8), land, { duration: 0.34, arc: 0, ease: t => t * t, each: (k, m) => { m.rotation.x += 0.17; m.rotation.y += 0.12; } }).then(() => {
+        discard(stone);
+        dust(fx, land, { color: l.smoke || '#8a7a64', count: 6, speed: 1.8, size: 0.5 });
+        rubble(fx, land, { color: l.rubble || '#85745c', count: 4, speed: 3, size: 0.11 });
+        fx.shake(0.6 * p);
+      });
+      await fx.timeline.wait(0.065);
+    }
+    await fx.timeline.wait(0.06);
   },
-  // A dark slash.
-  async dark(fx, a, b) {
-    const slash = new THREE.Mesh(new THREE.TorusGeometry(0.8, 0.11, 6, 24, Math.PI * 0.8), new THREE.MeshBasicMaterial({ color: '#3a2a5a', transparent: true, opacity: 0.95 }));
-    slash.lookAt(b);
-    await fly(fx, slash, a, b, { duration: 0.3, arc: 0.2, each: (k, m) => m.rotation.z += 0.3 });
-    discard(slash);
+  // Everything goes white at the attacker's own feet and rolls outward.
+  async blast(fx, type, a, b) {
+    await charge(fx, a, '#ffd080', { time: 0.5, radius: 2.2, count: 60 });
+    fx.flash(a, '#fff0c0', 7, 0.8);
+    fx.shake(2.2);
+    burst(fx, a, { color: '#fff3c0', end: '#e03a00', count: 90, speed: 9, life: 0.9, size: 0.7, grow: 2.6, cell: 'smoke', spin: 2 });
+    burst(fx, a, { color: '#3a2e28', end: '#1a1614', count: 40, speed: 5, life: 1.5, size: 0.9, grow: 3, cell: 'smoke', pool: 'mix', strength: 0.75, gravity: -0.6 });
+    ring(fx, onGround(a), { color: '#ffe0a0', to: 9, duration: 0.7, width: 0.12 });
+    rubble(fx, a, { count: 22, speed: 6.5, size: 0.2 });
+    mark(fx, a, 'scorch', 2.8, 8);
+    await fx.timeline.wait(0.16);
   },
 };
 
-// What each type leaves on the target when it hits.
-const IMPACTS = {
-  fire: fx => ({ color: '#ff7a1a', extra: at => burst(fx, at, { color: '#ffd23a', count: 26, speed: 3.5, life: 0.7, size: 0.45, gravity: -1 }) }),
-  water: fx => ({ color: '#4fb8ff', extra: at => { burst(fx, at, { color: '#bfe6ff', count: 24, speed: 3.5, life: 0.6, size: 0.25, gravity: 8 }); ring(fx, V(at.x, 0.05, at.z), { color: '#8fd4ff', to: 2.4 }); } }),
-  electric: fx => ({ color: '#fff59a', extra: at => { for (let i = 0; i < 3; i++) lightning(fx, V(at.x, 6, at.z).add(V(Math.random() - 0.5, 0, Math.random() - 0.5)), at, 0.3); } }),
-  grass: fx => ({ color: '#5dd84a', extra: at => burst(fx, at, { color: '#5dd84a', count: 16, speed: 2.5, life: 0.9, size: 0.35, gravity: 1.5, map: leaf(), spin: true }) }),
-  ice: fx => ({ color: '#bff4ff', extra: at => burst(fx, at, { color: '#e8fcff', count: 22, speed: 2.5, life: 0.8, size: 0.3, gravity: 2, map: star(), spin: true }) }),
-  psychic: fx => ({ color: '#ff6eb4', extra: at => ring(fx, at, { color: '#ff9ad0', to: 3, flat: false, duration: 0.6 }) }),
-  ghost: fx => ({ color: '#9b6bff', extra: at => burst(fx, at, { color: '#8a5cff', count: 18, speed: 1.5, life: 1.0, size: 0.5, gravity: -1.5 }) }),
-  dragon: fx => ({ color: '#9a6bff', extra: at => { ring(fx, at, { color: '#7a8cff', to: 3.2, flat: false }); burst(fx, at, { color: '#5b8cff', count: 20, speed: 4, life: 0.6 }); } }),
-  fighting: fx => ({ color: '#ff5a3a', extra: at => { ring(fx, at, { color: '#ffb08a', to: 2.6, flat: false, duration: 0.35 }); ring(fx, V(at.x, 0.05, at.z), { color: '#e0c090', to: 2.2 }); } }),
-  normal: fx => ({ color: '#ffffff', extra: at => ring(fx, at, { color: '#ffffff', to: 2, flat: false, duration: 0.35 }) }),
-  rock: fx => ({ color: '#b8a080', extra: at => burst(fx, at, { color: '#9a8a70', count: 20, speed: 3, life: 0.8, size: 0.35, gravity: 9 }) }),
-  ground: fx => ({ color: '#c9a06a', extra: at => burst(fx, V(at.x, 0.2, at.z), { color: '#d8b888', count: 26, speed: 2.5, life: 1.0, size: 0.6, gravity: 1 }) }),
-  poison: fx => ({ color: '#b04ad8', extra: at => burst(fx, at, { color: '#c56af0', count: 22, speed: 2.5, life: 0.8, size: 0.35, gravity: 3 }) }),
-  flying: fx => ({ color: '#e8f4ff', extra: at => burst(fx, at, { color: '#ffffff', count: 12, speed: 2, life: 1.1, size: 0.4, gravity: 0.6, map: feather(), spin: true }) }),
-  bug: fx => ({ color: '#b8e03a', extra: at => burst(fx, at, { color: '#d8f06a', count: 18, speed: 2, life: 0.6, size: 0.2, gravity: 0 }) }),
-  fairy: fx => ({ color: '#ff9ad5', extra: at => burst(fx, at, { color: '#ffd0ec', count: 22, speed: 2.5, life: 0.9, size: 0.35, gravity: 0.5, map: star(), spin: true }) }),
-  steel: fx => ({ color: '#dfe7ef', extra: at => burst(fx, at, { color: '#ffffff', count: 18, speed: 4, life: 0.4, size: 0.25, gravity: 6, map: star() }) }),
-  dark: fx => ({ color: '#6a4a9a', extra: at => ring(fx, at, { color: '#5a3a8a', to: 2.4, flat: false, duration: 0.4 }) }),
-};
+// Plays the flight of a move that is thrown, not run in with; resolves when it lands.
+export const travel = (fx, type, style, a, b, power = 1) => (TRAVEL[style] || TRAVEL.stream)(fx, type, a, b, power);
 
 // How hard the camera shakes when a type lands (1 is a normal hit).
-export const SHAKE = { rock: 1.8, ground: 2, fighting: 1.6, dragon: 1.4, electric: 1.2, steel: 1.3 };
+export const SHAKE = { rock: 1.5, ground: 1.7, fighting: 1.4, dragon: 1.3, electric: 1.15, steel: 1.2 };
 
-export const moveEffect = type => MOVE_EFFECTS[type] || MOVE_EFFECTS.normal;
+// The hit itself: a flash of the type's colours, its own finishing touch, a mark
+// on the ground and rubble if it is that kind of blow. `power` about 0.5 to 1.8.
+export function impact(fx, type, at, { power = 1, style = 'stream', big = false } = {}) {
+  const l = lookOf(type), low = onGround(at), n = k => Math.round(k * power * (big ? 1.4 : 1));
+  const glowCell = l.cell === 'leaf' || l.cell === 'feather' || l.cell === 'drop' ? 'dot' : l.cell;
+  burst(fx, at, { color: l.core, end: l.main, count: n(18), speed: 6 * power, life: 0.35, size: 0.34, grow: 0.3, cell: 'spark', spin: 6 });
+  burst(fx, at, { color: l.main, end: l.deep, count: n(24), speed: 3.6 * power, life: 0.6, size: 0.42, grow: 1.5, cell: glowCell, spin: 4 });
+  ring(fx, at, { color: l.main, to: 2.2 * power, flat: false, duration: 0.32, width: 0.1 });
+  if (style === 'dash') { slash(fx, at, { color: l.core, count: big ? 4 : 3, size: 1.1 + power * 0.35 }); dust(fx, low, { count: n(12) }); }
+  if (big) ring(fx, low, { color: l.core, to: 4.6 * power, duration: 0.55, width: 0.08, strength: 0.8 });
+  if (l.mark) mark(fx, low, l.mark, (l.mark === 'crack' ? 1.5 : 1.25) * Math.min(1.5, power));
+  if (l.rubble) rubble(fx, low, { color: l.rubble, count: n(9), speed: 3.6 * power, size: type === 'ice' ? 0.1 : 0.14, shiny: type === 'ice' });
+  if (l.smoke) burst(fx, at, { color: l.smoke, count: n(10), speed: 1.8, life: 1.1, size: 0.6, grow: 2.6, gravity: -0.8, cell: 'smoke', pool: 'mix', strength: 0.55, spin: 1 });
 
-// The burst on the target: a spray in the type's colours and its own finishing touch.
-export function impact(fx, type, at) {
-  const { color, extra } = (IMPACTS[type] || IMPACTS.normal)(fx);
-  burst(fx, at, { color, count: 20, speed: 3.5, life: 0.5, size: 0.3 });
-  extra(at);
+  if (type === 'fire') burst(fx, at, { color: '#ffd25a', end: '#d02a00', count: n(26), speed: 2.4, up: 0.9, life: 0.8, size: 0.45, grow: 1.9, gravity: -3, cell: 'smoke', spin: 3 });
+  if (type === 'water') { burst(fx, at, { color: '#f0fbff', end: '#4fb0f0', count: n(46), speed: 5.5, up: 0.85, life: 0.8, size: 0.2, grow: 0.8, gravity: 11, drag: 0.4, cell: 'drop', pool: 'mix' }); ring(fx, low, { color: '#8fd4ff', to: 3 * power, duration: 0.6 }); }
+  if (type === 'electric') for (let i = 0; i < 3; i++) lightning(fx, at, V(at.x + rand(-1.6, 1.6), rand(0, 2.8), at.z + rand(-1, 1)), { duration: 0.32, width: 0.05, jag: 0.4, forks: 1 });
+  if (type === 'grass') burst(fx, at, { color: '#7ae05a', end: '#2a7a2a', count: n(22), speed: 3.4, life: 1.2, size: 0.34, grow: 0.9, gravity: 2, drag: 2, cell: 'leaf', spin: 10, pool: 'mix' });
+  if (type === 'flying') burst(fx, at, { color: '#ffffff', end: '#c8d8f0', count: n(14), speed: 3, life: 1.4, size: 0.36, grow: 1, gravity: 1, drag: 2.4, cell: 'feather', spin: 5, pool: 'mix' });
+  if (type === 'poison') burst(fx, at, { color: '#e08aff', end: '#6a1a90', count: n(26), speed: 3.8, up: 0.7, life: 0.9, size: 0.26, grow: 1.1, gravity: 8, drag: 0.6, cell: 'drop', pool: 'mix' });
+  if (type === 'psychic') [0, 0.08, 0.16].forEach(t => fx.timeline.wait(t).then(() => ring(fx, at, { color: t ? '#b05cff' : '#ff5cb8', to: 2.8 * power, flat: false, duration: 0.5, width: 0.08 })));
+  if (type === 'ghost' || type === 'dark') burst(fx, at, { color: l.main, end: l.deep, count: n(20), speed: 1.6, life: 1.2, size: 0.6, grow: 1.8, gravity: -2, cell: 'smoke', spin: 2 });
 }
 
 // A dizzy ring of stars circling over a fainted Pokemon's head.
 export function dizzy(fx, at, duration = 1.2) {
-  const stars = [0, 1, 2, 3].map(() => { const s = glowSprite('#ffe066', 0.35, star()); fx.scene.add(s); return s; });
+  const stars = [0, 1, 2, 3].map(() => { const s = glowSprite('#ffe066', 0.35, 'star'); fx.scene.add(s); return s; });
   return fx.timeline.tween(duration, k => {
     stars.forEach((s, i) => {
       const a = k * Math.PI * 4 + i * Math.PI / 2;
@@ -237,3 +330,12 @@ export function dizzy(fx, at, duration = 1.2) {
   }).then(() => stars.forEach(discard));
 }
 
+// What a hurt or sleeping Pokemon gives off for as long as it lasts. Called a
+// few times a second with its middle point, its height and the seconds gone by.
+export function ailment(fx, status, at, tall) {
+  const near = (w = 0.5) => V(at.x + rand(-w, w) * tall * 0.5, at.y + rand(-0.4, 0.4) * tall, at.z + 0.15);
+  if (status === 'burn') { fx.particles.add.emit(near(), V(0, 1.3, 0), { color: '#ffc24a', end: '#c22a00', size: 0.3, grow: 1.2, life: 0.6, cell: 'smoke', spin: 3 }); if (Math.random() < 0.3) fx.particles.mix.emit(near(), V(0, 1.2, 0), { color: '#3a302c', size: 0.3, grow: 2.4, life: 1, cell: 'smoke', strength: 0.35 }); }
+  if (status === 'poison') fx.particles.mix.emit(near(), V(rand(-0.2, 0.2), 0.8, 0), { color: '#d070ff', end: '#7a20a8', size: rand(0.12, 0.26), grow: 1.3, life: 0.9, cell: 'drop' });
+  if (status === 'paralysis' && Math.random() < 0.35) { const p = near(0.6); lightning(fx, p, V(p.x + rand(-0.6, 0.6), p.y + rand(-0.5, 0.5), p.z), { duration: 0.14, width: 0.03, jag: 0.25, forks: 0 }); }
+  if (status === 'frozen' && Math.random() < 0.6) fx.particles.add.emit(near(0.6), V(0, -0.25, 0), { color: '#e8fbff', end: '#8fd8ff', size: 0.2, grow: 0.4, life: 1, cell: 'flake', spin: 1 });
+}

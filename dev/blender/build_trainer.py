@@ -11,9 +11,7 @@ the rig and given the Throw and Idle clips (rig.py). Every export is then read
 back and checked against the budget and the rig contract; any breach exits
 non-zero and names the trainer and the problem.
 """
-import json
 import os
-import struct
 import sys
 
 import bpy
@@ -31,7 +29,6 @@ from shapes import MeshBuilder  # noqa: E402
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 MAX_TRIANGLES = 15_000
 MAX_BYTES = 600_000
-THROW_SECONDS = 1.2
 PARTS = ['torso', 'neck', 'head', 'hair', 'armL', 'armR', 'thumbL', 'thumbR', 'legL', 'legR', 'shoeL', 'shoeR']
 NODES = [name for name, _, _ in rig.JOINTS] + ['hand']
 SHARED_PAINT = {'eyeWhite': '#ffffff'}
@@ -135,30 +132,6 @@ def build(tid):
     return path
 
 
-def check(path):
-    """Read the .glb back: triangles, bytes, and every problem with it."""
-    data = open(path, 'rb').read()
-    (json_len,) = struct.unpack_from('<I', data, 12)
-    gltf = json.loads(data[20:20 + json_len])
-    acc = gltf['accessors']
-    triangles = sum(acc[p['indices']]['count'] // 3 for m in gltf['meshes'] for p in m['primitives'])
-    names = {n.get('name') for n in gltf['nodes']}
-    clips = {a['name']: max(acc[s['input']]['max'][0] for s in a['samplers']) for a in gltf.get('animations', [])}
-    problems = []
-    if triangles > MAX_TRIANGLES:
-        problems.append(f'{triangles} triangles, budget {MAX_TRIANGLES}')
-    if len(data) > MAX_BYTES:
-        problems.append(f'{len(data)} bytes, budget {MAX_BYTES}')
-    if set(NODES) - names:
-        problems.append(f'missing joints {sorted(set(NODES) - names)}')
-    if abs(clips.get('Throw', 0) - THROW_SECONDS) > 0.01:
-        problems.append(f'Throw clip should last {THROW_SECONDS} s, clips are {clips}')
-    for name in ('Idle', 'Cheer', 'Slump'):
-        if name not in clips:
-            problems.append(f'no {name} clip, clips are {clips}')
-    return triangles, len(data), problems
-
-
 def main():
     if '--' in sys.argv:
         argv = sys.argv[sys.argv.index('--') + 1:]
@@ -171,7 +144,7 @@ def main():
         sys.exit(f'unknown trainer ids {unknown}; known: {sorted(LOOKS)}')
     failures = []
     for tid in argv or list(LOOKS):
-        triangles, size, problems = check(build(tid))
+        triangles, size, problems = rig.check(build(tid), MAX_TRIANGLES, MAX_BYTES, NODES)
         print(f'{tid}: {triangles} triangles, {size} bytes, ' + ('; '.join(problems) or 'OK'))
         failures += [f'{tid}: {p}' for p in problems]
     if failures:

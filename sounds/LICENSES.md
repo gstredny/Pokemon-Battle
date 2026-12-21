@@ -35,3 +35,7 @@ All CC0 (public domain), from Freesound and Kenney. Built by `python3 dev/sounds
 | place-volcano.mp3 | Lava Loop 4 | Fission9 | https://freesound.org/s/474852/ |
 | place-city.mp3 | citystreet3.wav | moxobna | https://freesound.org/s/36734/ |
 | place-cave.mp3 | Dripping water | Electroviolence | https://freesound.org/s/234554/ |
+| place-stadium.mp3 | Norwegian football match / soccer game ambience XY to ORTF, AB and Binaural | Vogyik | https://freesound.org/s/868982/ |
+| place-snow.mp3 | S21-20 Blizzard wind cold.wav | craigsmith | https://freesound.org/s/675701/ |
+| place-desert.mp3 | Dark Sahara Egypt | szegvari | https://freesound.org/s/557552/ |
+| place-haunted.mp3 | Forest At Night Ambience | fribergmusic2024 | https://freesound.org/s/719558/ |
