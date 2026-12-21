@@ -60,7 +60,7 @@ globalThis.KID_CARDS = [
   // like a Ditto-ish Pokemon."
   {
     slug: 'allymon', name: 'Allymon', madeBy: 'Dora', type: 'electric', cry: 'mouse',
-    stats: { hp: 95, atk: 60, def: 45, spd: 100 },
+    stats: { hp: 115, atk: 72, def: 60, spd: 105 },
     powers: {
       bigHit: 'Thunder Squish', fastHit: 'Spark Hug',
       trick: { name: 'Jelly Zap', does: 'zap' },
