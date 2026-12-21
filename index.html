@@ -73,9 +73,9 @@
       });
     }
   </script>
-  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
-  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
-  <script crossorigin src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react@18.3.1/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/@babel/standalone@8.1.9/babel.min.js"></script>
   <!-- Start fetching 3D after the first tap; keep the title screen light. -->
   <script type="module">
     window.loadBattle3D = function () {
@@ -123,6 +123,8 @@
   </script>
   <script src="card-rules.js"></script>
   <script src="kid-monsters.js"></script>
+  <script src="pokedex.js"></script>
+  <script src="battle-rules.js"></script>
   <script src="music.js"></script>
   <script src="sounds.js"></script>
   <script type="text/babel">
@@ -192,6 +194,10 @@ const SCENES = [
   { id: 'cave', name: 'Crystal Cave', icon: '💎', css: 'radial-gradient(circle at 50% 18%, #fff3c8 0%, #6b6a8a 14%, transparent 30%), linear-gradient(180deg, #0b0d1c 0%, #1c1838 45%, #2b1f4a 60%, #0d3844 80%, #07080f 100%)' },
   { id: 'volcano', name: 'Volcano', icon: '🌋', css: 'linear-gradient(180deg, #2a0f0c 0%, #7a2a14 38%, #e0622a 55%, #3a1410 72%, #120706 100%)' },
   { id: 'city', name: 'City', icon: '🏙️', css: 'linear-gradient(180deg, #4a8ad8 0%, #bcd8f6 38%, #7d8794 52%, #5b626c 70%, #3a3f46 100%)' },
+  { id: 'stadium', name: 'Stadium', icon: '🏟️', css: 'radial-gradient(circle at 14% 8%, #ffffff 0%, transparent 16%), radial-gradient(circle at 86% 8%, #ffffff 0%, transparent 16%), linear-gradient(180deg, #0a1230 0%, #1c2c66 38%, #3a4a86 52%, #2f8a3a 62%, #1c5a24 100%)' },
+  { id: 'snow', name: 'Frozen Peak', icon: '🏔️', css: 'linear-gradient(180deg, #6fa3d8 0%, #f3d9b8 40%, #e8f2ff 52%, #a9cbe8 72%, #6f9cc4 100%)' },
+  { id: 'desert', name: 'Desert Canyon', icon: '🏜️', css: 'linear-gradient(180deg, #1d4f9c 0%, #6fa6dc 34%, #e0a060 48%, #b8602c 70%, #7a3a1a 100%)' },
+  { id: 'haunted', name: 'Haunted Ruins', icon: '👻', css: 'radial-gradient(circle at 72% 20%, #f2f6ff 0%, #8ea6d8 9%, transparent 22%), linear-gradient(180deg, #0a1230 0%, #243a72 45%, #2a2440 62%, #14101e 100%)' },
 ];
 
 // Clear loading timeout when app initializes
@@ -209,267 +215,12 @@ const STATUS_DATA = {
 const POKEMON = [
   // Monsters the kids drew, first so they are easy to find
   ...KID_CARDS.map((card, i) => monsterFromCard(card, 1000 + i)),
-  // Electric
-  { id: 25, name: 'Pikachu', type: 'electric', hp: 90, atk: 55, def: 40, spd: 90, img: 'pikachu.gif', cry: 'mouse',
-    attacks: [
-      { name: 'Thunder', power: 110, accuracy: 70, type: 'electric', effect: 'paralysis', effectChance: 30 },
-      { name: 'Thunderbolt', power: 90, accuracy: 100, type: 'electric', effect: 'paralysis', effectChance: 10 },
-      { name: 'Quick Attack', power: 40, accuracy: 100, type: 'normal', priority: true },
-      { name: 'Thunder Wave', power: 0, accuracy: 90, type: 'electric', effect: 'paralysis', effectChance: 100 },
-    ] },
-  { id: 135, name: 'Jolteon', type: 'electric', hp: 95, atk: 65, def: 60, spd: 130, img: 'jolteon.gif', cry: 'canine',
-    attacks: [
-      { name: 'Thunder', power: 110, accuracy: 70, type: 'electric', effect: 'paralysis', effectChance: 30 },
-      { name: 'Thunderbolt', power: 90, accuracy: 100, type: 'electric', effect: 'paralysis', effectChance: 10 },
-      { name: 'Shadow Ball', power: 80, accuracy: 100, type: 'ghost' },
-      { name: 'Pin Missile', power: 75, accuracy: 95, type: 'bug' },
-    ] },
-  { id: 145, name: 'Zapdos', type: 'electric', hp: 130, atk: 90, def: 85, spd: 100, img: 'zapdos.gif', cry: 'bird',
-    attacks: [
-      { name: 'Thunder', power: 110, accuracy: 70, type: 'electric', effect: 'paralysis', effectChance: 30 },
-      { name: 'Drill Peck', power: 80, accuracy: 100, type: 'flying' },
-      { name: 'Heat Wave', power: 95, accuracy: 90, type: 'fire', effect: 'burn', effectChance: 10 },
-      { name: 'Roost', power: 0, accuracy: 100, type: 'flying', heal: 50 },
-    ] },
-  
-  // Fire
-  { id: 6, name: 'Charizard', type: 'fire', hp: 120, atk: 84, def: 78, spd: 100, img: 'charizard.gif', cry: 'dragon',
-    attacks: [
-      { name: 'Fire Blast', power: 110, accuracy: 85, type: 'fire', effect: 'burn', effectChance: 30 },
-      { name: 'Flamethrower', power: 90, accuracy: 100, type: 'fire', effect: 'burn', effectChance: 10 },
-      { name: 'Dragon Claw', power: 80, accuracy: 100, type: 'dragon' },
-      { name: 'Air Slash', power: 75, accuracy: 95, type: 'flying' },
-    ] },
-  { id: 59, name: 'Arcanine', type: 'fire', hp: 130, atk: 110, def: 80, spd: 95, img: 'arcanine.gif', cry: 'canine',
-    attacks: [
-      { name: 'Flare Blitz', power: 120, accuracy: 100, type: 'fire', recoil: 33 },
-      { name: 'Extreme Speed', power: 80, accuracy: 100, type: 'normal', priority: true },
-      { name: 'Wild Charge', power: 90, accuracy: 100, type: 'electric', recoil: 25 },
-      { name: 'Morning Sun', power: 0, accuracy: 100, type: 'normal', heal: 50 },
-    ] },
-  { id: 136, name: 'Flareon', type: 'fire', hp: 95, atk: 130, def: 60, spd: 65, img: 'flareon.gif', cry: 'canine',
-    attacks: [
-      { name: 'Flare Blitz', power: 120, accuracy: 100, type: 'fire', recoil: 33 },
-      { name: 'Superpower', power: 120, accuracy: 100, type: 'fighting' },
-      { name: 'Iron Tail', power: 100, accuracy: 75, type: 'steel' },
-      { name: 'Quick Attack', power: 40, accuracy: 100, type: 'normal', priority: true },
-    ] },
-  { id: 146, name: 'Moltres', type: 'fire', hp: 130, atk: 100, def: 90, spd: 90, img: 'moltres.gif', cry: 'bird',
-    attacks: [
-      { name: 'Fire Blast', power: 110, accuracy: 85, type: 'fire', effect: 'burn', effectChance: 30 },
-      { name: 'Hurricane', power: 110, accuracy: 70, type: 'flying' },
-      { name: 'Solar Beam', power: 120, accuracy: 100, type: 'grass' },
-      { name: 'Roost', power: 0, accuracy: 100, type: 'flying', heal: 50 },
-    ] },
-  
-  // Water
-  { id: 9, name: 'Blastoise', type: 'water', hp: 140, atk: 83, def: 100, spd: 78, img: 'blastoise.gif', cry: 'turtle',
-    attacks: [
-      { name: 'Hydro Pump', power: 110, accuracy: 80, type: 'water' },
-      { name: 'Surf', power: 90, accuracy: 100, type: 'water' },
-      { name: 'Ice Beam', power: 90, accuracy: 100, type: 'ice', effect: 'frozen', effectChance: 10 },
-      { name: 'Flash Cannon', power: 80, accuracy: 100, type: 'steel' },
-    ] },
-  { id: 130, name: 'Gyarados', type: 'water', hp: 135, atk: 125, def: 79, spd: 81, img: 'gyarados.gif', cry: 'dragon',
-    attacks: [
-      { name: 'Waterfall', power: 80, accuracy: 100, type: 'water' },
-      { name: 'Earthquake', power: 100, accuracy: 100, type: 'ground' },
-      { name: 'Crunch', power: 80, accuracy: 100, type: 'dark' },
-      { name: 'Dragon Dance', power: 0, accuracy: 100, type: 'dragon', boostAtk: true, boostSpd: true },
-    ] },
-  { id: 134, name: 'Vaporeon', type: 'water', hp: 200, atk: 65, def: 60, spd: 65, img: 'vaporeon.gif', cry: 'canine',
-    attacks: [
-      { name: 'Hydro Pump', power: 110, accuracy: 80, type: 'water' },
-      { name: 'Ice Beam', power: 90, accuracy: 100, type: 'ice', effect: 'frozen', effectChance: 10 },
-      { name: 'Shadow Ball', power: 80, accuracy: 100, type: 'ghost' },
-      { name: 'Wish', power: 0, accuracy: 100, type: 'normal', heal: 50 },
-    ] },
-  { id: 131, name: 'Lapras', type: 'ice', hp: 185, atk: 85, def: 80, spd: 60, img: 'lapras.gif', cry: 'whale',
-    attacks: [
-      { name: 'Blizzard', power: 110, accuracy: 70, type: 'ice', effect: 'frozen', effectChance: 10 },
-      { name: 'Surf', power: 90, accuracy: 100, type: 'water' },
-      { name: 'Thunderbolt', power: 90, accuracy: 100, type: 'electric', effect: 'paralysis', effectChance: 10 },
-      { name: 'Freeze-Dry', power: 70, accuracy: 100, type: 'ice', effect: 'frozen', effectChance: 10 },
-    ] },
-  { id: 144, name: 'Articuno', type: 'ice', hp: 130, atk: 85, def: 100, spd: 85, img: 'articuno.gif', cry: 'bird',
-    attacks: [
-      { name: 'Blizzard', power: 110, accuracy: 70, type: 'ice', effect: 'frozen', effectChance: 10 },
-      { name: 'Hurricane', power: 110, accuracy: 70, type: 'flying' },
-      { name: 'Freeze-Dry', power: 70, accuracy: 100, type: 'ice', effect: 'frozen', effectChance: 10 },
-      { name: 'Roost', power: 0, accuracy: 100, type: 'flying', heal: 50 },
-    ] },
-    
-  // Grass
-  { id: 3, name: 'Venusaur', type: 'grass', hp: 130, atk: 82, def: 83, spd: 80, img: 'venusaur.gif', cry: 'frog',
-    attacks: [
-      { name: 'Solar Beam', power: 120, accuracy: 100, type: 'grass' },
-      { name: 'Sludge Bomb', power: 90, accuracy: 100, type: 'poison', effect: 'poison', effectChance: 30 },
-      { name: 'Sleep Powder', power: 0, accuracy: 75, type: 'grass', effect: 'sleep', effectChance: 100 },
-      { name: 'Earthquake', power: 100, accuracy: 100, type: 'ground' },
-    ] },
-  { id: 103, name: 'Exeggutor', type: 'grass', hp: 135, atk: 95, def: 85, spd: 55, img: 'exeggutor.gif', cry: 'plant',
-    attacks: [
-      { name: 'Solar Beam', power: 120, accuracy: 100, type: 'grass' },
-      { name: 'Psychic', power: 90, accuracy: 100, type: 'psychic' },
-      { name: 'Sleep Powder', power: 0, accuracy: 75, type: 'grass', effect: 'sleep', effectChance: 100 },
-      { name: 'Explosion', power: 250, accuracy: 100, type: 'normal', selfDestruct: true },
-    ] },
-    
-  // Psychic
-  { id: 65, name: 'Alakazam', type: 'psychic', hp: 75, atk: 50, def: 45, spd: 120, img: 'alakazam.gif', cry: 'psychic',
-    attacks: [
-      { name: 'Psychic', power: 90, accuracy: 100, type: 'psychic' },
-      { name: 'Shadow Ball', power: 80, accuracy: 100, type: 'ghost' },
-      { name: 'Focus Blast', power: 120, accuracy: 70, type: 'fighting' },
-      { name: 'Recover', power: 0, accuracy: 100, type: 'psychic', heal: 50 },
-    ] },
-  { id: 150, name: 'Mewtwo', type: 'psychic', hp: 150, atk: 110, def: 90, spd: 130, img: 'mewtwo.gif', cry: 'psychic',
-    attacks: [
-      { name: 'Psystrike', power: 100, accuracy: 100, type: 'psychic' },
-      { name: 'Aura Sphere', power: 80, accuracy: 100, type: 'fighting' },
-      { name: 'Ice Beam', power: 90, accuracy: 100, type: 'ice', effect: 'frozen', effectChance: 10 },
-      { name: 'Calm Mind', power: 0, accuracy: 100, type: 'psychic', boostAtk: true, boostDef: true },
-    ] },
-  { id: 151, name: 'Mew', type: 'psychic', hp: 150, atk: 100, def: 100, spd: 100, img: 'mew.gif', cry: 'fairy',
-    attacks: [
-      { name: 'Psychic', power: 90, accuracy: 100, type: 'psychic' },
-      { name: 'Aura Sphere', power: 80, accuracy: 100, type: 'fighting' },
-      { name: 'Fire Blast', power: 110, accuracy: 85, type: 'fire', effect: 'burn', effectChance: 30 },
-      { name: 'Soft-Boiled', power: 0, accuracy: 100, type: 'normal', heal: 50 },
-    ] },
-    
-  // Ghost
-  { id: 94, name: 'Gengar', type: 'ghost', hp: 85, atk: 65, def: 60, spd: 110, img: 'gengar.gif', cry: 'ghost',
-    attacks: [
-      { name: 'Shadow Ball', power: 80, accuracy: 100, type: 'ghost' },
-      { name: 'Sludge Wave', power: 95, accuracy: 100, type: 'poison', effect: 'poison', effectChance: 10 },
-      { name: 'Hypnosis', power: 0, accuracy: 60, type: 'psychic', effect: 'sleep', effectChance: 100 },
-      { name: 'Focus Blast', power: 120, accuracy: 70, type: 'fighting' },
-    ] },
-    
-  // Fighting
-  { id: 68, name: 'Machamp', type: 'fighting', hp: 130, atk: 130, def: 80, spd: 55, img: 'machamp.gif', cry: 'fighter',
-    attacks: [
-      { name: 'Dynamic Punch', power: 100, accuracy: 50, type: 'fighting' },
-      { name: 'Cross Chop', power: 100, accuracy: 80, type: 'fighting', critBoost: true },
-      { name: 'Earthquake', power: 100, accuracy: 100, type: 'ground' },
-      { name: 'Bulk Up', power: 0, accuracy: 100, type: 'fighting', boostAtk: true, boostDef: true },
-    ] },
-    
-  // Rock/Ground
-  { id: 76, name: 'Golem', type: 'rock', hp: 130, atk: 120, def: 130, spd: 45, img: 'golem.gif', cry: 'rock',
-    attacks: [
-      { name: 'Earthquake', power: 100, accuracy: 100, type: 'ground' },
-      { name: 'Stone Edge', power: 100, accuracy: 80, type: 'rock', critBoost: true },
-      { name: 'Explosion', power: 250, accuracy: 100, type: 'normal', selfDestruct: true },
-      { name: 'Stealth Rock', power: 40, accuracy: 100, type: 'rock' },
-    ] },
-  { id: 112, name: 'Rhydon', type: 'ground', hp: 150, atk: 130, def: 120, spd: 40, img: 'rhydon.gif', cry: 'beast',
-    attacks: [
-      { name: 'Earthquake', power: 100, accuracy: 100, type: 'ground' },
-      { name: 'Stone Edge', power: 100, accuracy: 80, type: 'rock', critBoost: true },
-      { name: 'Megahorn', power: 120, accuracy: 85, type: 'bug' },
-      { name: 'Swords Dance', power: 0, accuracy: 100, type: 'normal', boostAtk: true, boostAtk2: true },
-    ] },
-    
-  // Dragon
-  { id: 149, name: 'Dragonite', type: 'dragon', hp: 140, atk: 134, def: 95, spd: 80, img: 'dragonite.gif', cry: 'dragon',
-    attacks: [
-      { name: 'Outrage', power: 120, accuracy: 100, type: 'dragon' },
-      { name: 'Earthquake', power: 100, accuracy: 100, type: 'ground' },
-      { name: 'Fire Punch', power: 75, accuracy: 100, type: 'fire', effect: 'burn', effectChance: 10 },
-      { name: 'Dragon Dance', power: 0, accuracy: 100, type: 'dragon', boostAtk: true, boostSpd: true },
-    ] },
-    
-  // Normal
-  { id: 143, name: 'Snorlax', type: 'normal', hp: 220, atk: 110, def: 65, spd: 30, img: 'snorlax.gif', cry: 'beast',
-    attacks: [
-      { name: 'Body Slam', power: 85, accuracy: 100, type: 'normal', effect: 'paralysis', effectChance: 30 },
-      { name: 'Earthquake', power: 100, accuracy: 100, type: 'ground' },
-      { name: 'Crunch', power: 80, accuracy: 100, type: 'dark' },
-      { name: 'Rest', power: 0, accuracy: 100, type: 'psychic', fullHeal: true, selfSleep: true },
-    ] },
-  { id: 113, name: 'Chansey', type: 'normal', hp: 250, atk: 35, def: 35, spd: 50, img: 'chansey.gif', cry: 'fairy',
-    attacks: [
-      { name: 'Seismic Toss', power: 60, accuracy: 100, type: 'fighting' },
-      { name: 'Thunder Wave', power: 0, accuracy: 90, type: 'electric', effect: 'paralysis', effectChance: 100 },
-      { name: 'Ice Beam', power: 90, accuracy: 100, type: 'ice', effect: 'frozen', effectChance: 10 },
-      { name: 'Soft-Boiled', power: 0, accuracy: 100, type: 'normal', heal: 50 },
-    ] },
-  { id: 128, name: 'Tauros', type: 'normal', hp: 115, atk: 100, def: 95, spd: 110, img: 'tauros.gif', cry: 'beast',
-    attacks: [
-      { name: 'Body Slam', power: 85, accuracy: 100, type: 'normal', effect: 'paralysis', effectChance: 30 },
-      { name: 'Earthquake', power: 100, accuracy: 100, type: 'ground' },
-      { name: 'Rock Slide', power: 75, accuracy: 90, type: 'rock' },
-      { name: 'Iron Head', power: 80, accuracy: 100, type: 'steel' },
-    ] },
-    
-  // Fairy  
-  { id: 36, name: 'Clefable', type: 'fairy', hp: 135, atk: 70, def: 73, spd: 60, img: 'clefable.gif', cry: 'fairy',
-    attacks: [
-      { name: 'Moonblast', power: 95, accuracy: 100, type: 'fairy' },
-      { name: 'Thunderbolt', power: 90, accuracy: 100, type: 'electric', effect: 'paralysis', effectChance: 10 },
-      { name: 'Ice Beam', power: 90, accuracy: 100, type: 'ice', effect: 'frozen', effectChance: 10 },
-      { name: 'Soft-Boiled', power: 0, accuracy: 100, type: 'normal', heal: 50 },
-    ] },
-    
-  // Bug
-  { id: 123, name: 'Scyther', type: 'bug', hp: 100, atk: 110, def: 80, spd: 105, img: 'scyther.gif', cry: 'bug',
-    attacks: [
-      { name: 'X-Scissor', power: 80, accuracy: 100, type: 'bug' },
-      { name: 'Aerial Ace', power: 60, accuracy: 100, type: 'flying' },
-      { name: 'Night Slash', power: 70, accuracy: 100, type: 'dark', critBoost: true },
-      { name: 'Swords Dance', power: 0, accuracy: 100, type: 'normal', boostAtk: true, boostAtk2: true },
-    ] },
-    
-  // Rock/Flying
-  { id: 142, name: 'Aerodactyl', type: 'rock', hp: 105, atk: 105, def: 65, spd: 130, img: 'aerodactyl.gif', cry: 'bird',
-    attacks: [
-      { name: 'Rock Slide', power: 75, accuracy: 90, type: 'rock' },
-      { name: 'Sky Attack', power: 140, accuracy: 90, type: 'flying' },
-      { name: 'Crunch', power: 80, accuracy: 100, type: 'dark' },
-      { name: 'Iron Head', power: 80, accuracy: 100, type: 'steel' },
-    ] },
-  { id: 34, name: 'Nidoking', type: 'poison', hp: 81, atk: 102, def: 77, spd: 85, img: 'nidoking.gif', cry: 'beast',
-    attacks: [
-      { name: 'Earth Power', power: 90, accuracy: 100, type: 'ground' },
-      { name: 'Sludge Bomb', power: 90, accuracy: 100, type: 'poison' },
-      { name: 'Thunderbolt', power: 90, accuracy: 100, type: 'electric' },
-      { name: 'Ice Beam', power: 90, accuracy: 100, type: 'ice' },
-    ] },
-  { id: 132, name: 'Ditto', type: 'normal', hp: 250, atk: 48, def: 48, spd: 48, img: 'ditto.gif', cry: 'beast',
-    attacks: [
-      { name: 'Transform', power: 0, accuracy: 100, type: 'normal', transform: true },
-      { name: 'Struggle', power: 50, accuracy: 100, type: 'normal' },
-    ] },
+  // The real ones (pokedex.js)
+  ...POKEDEX,
 ];
 
-const TYPE_CHART = {
-  normal: { rock: 0.5, ghost: 0, steel: 0.5 },
-  fire: { fire: 0.5, water: 0.5, grass: 2, ice: 2, bug: 2, rock: 0.5, dragon: 0.5, steel: 2 },
-  water: { fire: 2, water: 0.5, grass: 0.5, ground: 2, rock: 2, dragon: 0.5 },
-  grass: { fire: 0.5, water: 2, grass: 0.5, poison: 0.5, ground: 2, flying: 0.5, bug: 0.5, rock: 2, dragon: 0.5, steel: 0.5 },
-  electric: { water: 2, grass: 0.5, electric: 0.5, ground: 0, flying: 2, dragon: 0.5 },
-  ice: { fire: 0.5, water: 0.5, grass: 2, ice: 0.5, ground: 2, flying: 2, dragon: 2, steel: 0.5 },
-  fighting: { normal: 2, ice: 2, poison: 0.5, flying: 0.5, psychic: 0.5, bug: 0.5, rock: 2, ghost: 0, dark: 2, steel: 2, fairy: 0.5 },
-  poison: { grass: 2, poison: 0.5, ground: 0.5, rock: 0.5, ghost: 0.5, steel: 0, fairy: 2 },
-  ground: { fire: 2, grass: 0.5, electric: 2, poison: 2, flying: 0, bug: 0.5, rock: 2, steel: 2 },
-  flying: { grass: 2, electric: 0.5, fighting: 2, bug: 2, rock: 0.5, steel: 0.5 },
-  psychic: { fighting: 2, poison: 2, psychic: 0.5, dark: 0, steel: 0.5 },
-  bug: { fire: 0.5, grass: 2, fighting: 0.5, poison: 0.5, flying: 0.5, psychic: 2, ghost: 0.5, dark: 2, steel: 0.5, fairy: 0.5 },
-  rock: { fire: 2, ice: 2, fighting: 0.5, ground: 0.5, flying: 2, bug: 2, steel: 0.5 },
-  ghost: { normal: 0, psychic: 2, ghost: 2, dark: 0.5 },
-  dragon: { dragon: 2, steel: 0.5, fairy: 0 },
-  dark: { fighting: 0.5, psychic: 2, ghost: 2, dark: 0.5, fairy: 0.5 },
-  steel: { fire: 0.5, water: 0.5, electric: 0.5, ice: 2, rock: 2, steel: 0.5, fairy: 2 },
-  fairy: { fire: 0.5, fighting: 2, poison: 0.5, dragon: 2, dark: 2, steel: 0.5 },
-};
-
-const getEffectiveness = (attackType, defenseType) => TYPE_CHART[attackType]?.[defenseType] ?? 1;
-
-// A faster Pokemon sometimes dodges: 1% per 4 points of speed over the
-// attacker, up to 25%. A slower one never dodges.
-const getDodgeChance = (defenderSpd, attackerSpd) => Math.min(25, Math.max(0, (defenderSpd - attackerSpd) / 4));
+// Both of a Pokemon's types as pictures (most have one, some two).
+const typeIcons = pokemon => BattleRules.typesOf(pokemon).map(t => TYPE_DATA[t].icon).join('');
 
 // Unique icons for each move
 const MOVE_ICONS = {
@@ -489,7 +240,7 @@ const MOVE_ICONS = {
   'Stone Edge': '🗡️', 'Stealth Rock': '🪨', 'Megahorn': '🦏', 'Swords Dance': '⚔️',
   'Outrage': '😤', 'Fire Punch': '🔥', 'Body Slam': '🫃', 'Rest': '😴',
   'Seismic Toss': '🤸', 'Rock Slide': '⛰️', 'Iron Head': '🗿', 'Moonblast': '🌙',
-  'X-Scissor': '🦂', 'Aerial Ace': '🦅', 'Night Slash': '🌑', 'Sky Attack': '☁️',
+  'X-Scissor': '🦂', 'Aerial Ace': '🦅', 'Night Slash': '🌑', 'Sky Attack': '☁️', 'Struggle': '😣', 'Transform': '🪞',
 };
 
 // Enhanced sound system with attack sounds and Pokemon cries
@@ -1506,7 +1257,7 @@ const PickStage = ({ pokemon, title, color, popKey }) => (
 // and the types its own attacks hit hard (no move list: George found it too
 // much to look at). The button picks it.
 const PokemonInfo = ({ pokemon, color, onPick }) => {
-  const strongVs = Object.entries(TYPE_CHART[pokemon.type] || {}).filter(([, x]) => x > 1).map(([t]) => TYPE_DATA[t].icon);
+  const strongVs = [...new Set(BattleRules.typesOf(pokemon).flatMap(type => Object.entries(BattleRules.TYPE_CHART[type] || {}).filter(([, x]) => x > 1).map(([t]) => TYPE_DATA[t].icon)))];
   const stats = [['HP', pokemon.hp, 250, '#4CAF50'], ['Power', pokemon.atk, 150, '#E53935'], ['Defense', pokemon.def, 150, '#2196F3'], ['Speed', pokemon.spd, 150, '#FFC107']];
   return (
     <div style={{ background: 'rgba(10,14,28,0.92)', border: `2px solid ${TYPE_DATA[pokemon.type].color}`, borderRadius: '12px', padding: '6px 8px', color: 'white' }}>
@@ -1586,7 +1337,7 @@ const PokemonCard = ({ pokemon, selected, onClick, disabled }) => {
     <div onClick={disabled ? null : onClick} style={{ padding: '4px', borderRadius: '10px', background: selected ? typeData.bg : 'linear-gradient(145deg, #2d2d44, #1a1a2e)', border: selected ? '3px solid #FFD700' : '2px solid #444', cursor: disabled ? 'not-allowed' : 'pointer', opacity: disabled ? 0.3 : 1, textAlign: 'center', transition: 'all 0.2s', transform: selected ? 'scale(1.05)' : 'scale(1)', boxShadow: selected ? '0 0 12px rgba(255,215,0,0.6)' : 'none', maxHeight: '99px' }}>
       <img src={pokemon.img} alt={pokemon.name} style={{ width: '56px', height: '56px' }} />
       <div style={{ fontWeight: 'bold', fontSize: '9px', color: 'white', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{pokemon.name}</div>
-      <div style={{ fontSize: '10px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{typeData.icon}</div>
+      <div style={{ fontSize: '10px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{typeIcons(pokemon)}</div>
     </div>
   );
 };
@@ -1625,7 +1376,7 @@ const BattlePokemon = ({ pokemon, hp, maxHp, status, statBoosts, shaking, flashi
       />
       <div style={{ marginTop: '2px', padding: '4px 8px', background: 'linear-gradient(180deg, #2d2d44 0%, #1a1a2e 100%)', borderRadius: '6px', minWidth: '90px', border: `2px solid ${isActive ? '#FFD700' : typeData.color}`, boxShadow: isActive ? '0 0 10px #FFD700' : 'none' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '3px', marginBottom: '3px' }}>
-          <span style={{ fontSize: '12px' }}>{typeData.icon}</span>
+          <span style={{ fontSize: '12px' }}>{typeIcons(pokemon)}</span>
           <span style={{ fontSize: '10px', fontWeight: 'bold', color: 'white' }}>{pokemon.name}</span>
         </div>
         <HealthBar current={hp} max={maxHp} />
@@ -1635,9 +1386,15 @@ const BattlePokemon = ({ pokemon, hp, maxHp, status, statBoosts, shaking, flashi
   );
 };
 
-const AttackButton = ({ attack, onClick, disabled, defenderType, slotIndex }) => {
+// One move. Small print under its name: how many are left, and how well it will
+// work on the Pokemon it is aimed at (a star when this place makes it stronger).
+const AttackButton = ({ attack, left, foe, place, onClick, disabled: locked, slotIndex }) => {
   const typeData = TYPE_DATA[attack.type] || TYPE_DATA.normal;
   const moveIcon = MOVE_ICONS[attack.name] || typeData.icon;
+  const disabled = locked || left <= 0;
+  const effect = attack.power ? BattleRules.effectiveness(attack.type, foe) : 1;
+  const hint = effect === 0 ? '🚫 No effect' : effect > 1 ? '💥 Super!' : effect < 1 ? '🔻 Weak' : '';
+  const star = attack.power && BattleRules.placeLift(attack.type, place) > 1 ? '⭐' : '';
 
   const slotColors = [
     { bg: 'linear-gradient(135deg, #E53935 0%, #C62828 100%)', border: '#EF5350' },
@@ -1648,9 +1405,12 @@ const AttackButton = ({ attack, onClick, disabled, defenderType, slotIndex }) =>
   const slot = slotColors[slotIndex % 4];
 
   return (
-    <button onClick={onClick} disabled={disabled} style={{ padding: '14px 10px', fontSize: '14px', fontWeight: 'bold', minHeight: '56px', background: disabled ? '#444' : slot.bg, color: 'white', border: `2px solid ${disabled ? '#555' : slot.border}`, borderRadius: '6px', cursor: disabled ? 'not-allowed' : 'pointer', boxShadow: disabled ? 'none' : '0 2px 5px rgba(0,0,0,0.3)', textShadow: '1px 1px 1px rgba(0,0,0,0.5)', minWidth: '115px', display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '4px' }}>
+    <button onClick={onClick} disabled={disabled} style={{ padding: '8px 8px', fontSize: '14px', fontWeight: 'bold', minHeight: '56px', background: disabled ? '#444' : slot.bg, color: 'white', border: `2px solid ${disabled ? '#555' : slot.border}`, borderRadius: '6px', cursor: disabled ? 'not-allowed' : 'pointer', boxShadow: disabled ? 'none' : '0 2px 5px rgba(0,0,0,0.3)', textShadow: '1px 1px 1px rgba(0,0,0,0.5)', minWidth: '115px', display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '4px' }}>
       <span style={{ fontSize: '20px' }}>{moveIcon}</span>
-      <span>{attack.name}</span>
+      <span>
+        {attack.name}
+        <span style={{ display: 'block', fontSize: '10px', lineHeight: '13px', whiteSpace: 'nowrap', opacity: 0.95 }}>{Number.isFinite(left) && `×${left} `}{hint}{star}</span>
+      </span>
     </button>
   );
 };
@@ -1681,6 +1441,24 @@ const TeamIndicator = ({ team, hpArray, activeIndex, statuses, onSwitch, canSwit
         </div>
       );
     })}
+  </div>
+);
+
+// A Pokemon fainted and there is more than one left: its trainer taps who goes next.
+const WhosNext = ({ trainer, side, onPick }) => (
+  <div style={{ position: 'absolute', inset: 0, zIndex: 20, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,0.35)' }}>
+    <div style={{ padding: '10px 14px', borderRadius: '14px', background: 'rgba(14,16,28,0.94)', border: `3px solid ${trainer.color}`, textAlign: 'center', color: 'white' }}>
+      <div style={{ fontSize: '18px', fontWeight: 'bold', marginBottom: '8px', color: '#FFD700', textShadow: '0 1px 2px #000' }}>{trainer.name}, who's next?</div>
+      <div style={{ display: 'flex', gap: '10px', justifyContent: 'center' }}>
+        {side.map((f, i) => f.hp > 0 && (
+          <button key={i} data-next={i} onClick={() => onPick(i)} style={{ width: '112px', padding: '6px', borderRadius: '12px', background: TYPE_DATA[f.pokemon.type].bg, border: '2px solid #FFD700', color: 'white', fontWeight: 'bold', fontSize: '13px', textShadow: '0 1px 2px #000', cursor: 'pointer' }}>
+            <img src={f.pokemon.img} alt={f.pokemon.name} style={{ width: '72px', height: '72px', objectFit: 'contain', display: 'block', margin: '0 auto 2px' }} />
+            {f.pokemon.name}
+            <HealthBar current={f.hp} max={f.pokemon.hp} />
+          </button>
+        ))}
+      </div>
+    </div>
   </div>
 );
 
@@ -1730,7 +1508,6 @@ const Battle3DStage = ({ arena, trainers, onReady, onError }) => {
 // switch), the Pokemon that is out, its status, boosts and health.
 const HudCard = ({ trainer, team, hpArray, activeIndex, statuses, boosts, isTurn, canSwitch, onSwitch, style }) => {
   const pokemon = team[activeIndex];
-  const typeData = TYPE_DATA[pokemon.type] || TYPE_DATA.normal;
   const status = statuses[activeIndex];
   const statusInfo = status ? STATUS_DATA[status] : null;
   const b = boosts[activeIndex] || {};
@@ -1755,7 +1532,7 @@ const HudCard = ({ trainer, team, hpArray, activeIndex, statuses, boosts, isTurn
         </div>
       </div>
       <div style={{ display: 'flex', alignItems: 'center', gap: '3px', margin: '3px 0', fontSize: '12px', fontWeight: 'bold', flexWrap: 'wrap' }}>
-        <span>{typeData.icon}</span>
+        <span>{typeIcons(pokemon)}</span>
         <span>{pokemon.name}</span>
         {statusInfo && <span style={{ padding: '1px 4px', borderRadius: '4px', background: statusInfo.color, fontSize: '9px' }}>{statusInfo.icon} {statusInfo.name}</span>}
         {b.atk > 0 && <span style={{ background: '#E53935', padding: '1px 3px', borderRadius: '3px', fontSize: '8px' }}>+{b.atk}ATK</span>}
@@ -1777,14 +1554,10 @@ function PokemonBattle() {
   const [player2Team, setPlayer2Team] = useState([]);
   const [player1Active, setPlayer1Active] = useState(0);
   const [player2Active, setPlayer2Active] = useState(0);
-  const [player1HP, setPlayer1HP] = useState([]);
-  const [player2HP, setPlayer2HP] = useState([]);
-  const [player1Status, setPlayer1Status] = useState([null, null, null]);
-  const [player2Status, setPlayer2Status] = useState([null, null, null]);
-  const [player1Boosts, setPlayer1Boosts] = useState([{atk:0,def:0,spd:0},{atk:0,def:0,spd:0},{atk:0,def:0,spd:0}]);
-  const [player2Boosts, setPlayer2Boosts] = useState([{atk:0,def:0,spd:0},{atk:0,def:0,spd:0},{atk:0,def:0,spd:0}]);
-  const [player1SleepTurns, setPlayer1SleepTurns] = useState([0,0,0]);
-  const [player2SleepTurns, setPlayer2SleepTurns] = useState([0,0,0]);
+  // The three each trainer battles with: health, illness, boosts, moves left (battle-rules.js).
+  const [player1Side, setPlayer1Side] = useState([]);
+  const [player2Side, setPlayer2Side] = useState([]);
+  const [choosing, setChoosing] = useState(null); // { player, pick }: a trainer is choosing who goes next
   const [turn, setTurn] = useState(1);
   const [message, setMessage] = useState('');
   const [winner, setWinner] = useState(null);
@@ -1804,6 +1577,8 @@ function PokemonBattle() {
   const [loadingBattle, setLoadingBattle] = useState(false);
   const scene3dRef = useRef(null);
   scene3dRef.current = scene3d;
+  const listOf = side => ({ team: side.map(f => f.pokemon), hp: side.map(f => f.hp), statuses: side.map(f => f.status), boosts: side.map(f => f.boosts) });
+  const p1 = listOf(player1Side), p2 = listOf(player2Side);
   
   const { playSound, playAttackSound, playPokemonCry } = useSound();
   const landscape = useIsLandscape();
@@ -1832,11 +1607,11 @@ function PokemonBattle() {
   const sentOut = useRef({ 1: null, 2: null });
   useEffect(() => { sentOut.current = { 1: null, 2: null }; setBusy3D(0); }, [scene3d]);
   const activeKey = (team, i) => (phase === 'battle' && team[i] ? `${i}|${team[i].img}` : null);
-  const p1Key = activeKey(player1Team, player1Active);
-  const p2Key = activeKey(player2Team, player2Active);
+  const p1Key = activeKey(p1.team, player1Active);
+  const p2Key = activeKey(p2.team, player2Active);
   useEffect(() => {
     if (!scene3d) return;
-    [[1, p1Key, player1Team[player1Active]], [2, p2Key, player2Team[player2Active]]].forEach(([side, key, pokemon]) => {
+    [[1, p1Key, p1.team[player1Active]], [2, p2Key, p2.team[player2Active]]].forEach(([side, key, pokemon]) => {
       const prev = sentOut.current[side];
       if (!key || key === prev) return;
       sentOut.current[side] = key;
@@ -1852,8 +1627,9 @@ function PokemonBattle() {
       }
     });
   }, [scene3d, p1Key, p2Key]);
-  useEffect(() => { if (scene3d && attackAnim) scene3d.attack(attackAnim.side === 'left' ? 1 : 2, attackAnim.type, attackAnim.kind, attackAnim.result); }, [scene3d, attackAnim]);
-  useEffect(() => { if (scene3d && flashTarget) scene3d.hit(flashTarget); }, [scene3d, flashTarget]);
+  // Burns smoke and sleepers droop for as long as it lasts, once the Pokemon is out.
+  const status1 = p1.statuses[player1Active], status2 = p2.statuses[player2Active];
+  useEffect(() => { if (scene3d && !busy3D) { scene3d.ailing(1, status1); scene3d.ailing(2, status2); } }, [scene3d, busy3D, status1, status2, player1Active, player2Active]);
   useEffect(() => {
     if (scene3d && faintingPokemon) {
       if (faintingPokemon & 1) scene3d.faint(1);
@@ -1862,10 +1638,10 @@ function PokemonBattle() {
   }, [scene3d, faintingPokemon]);
   // The pokeballs by each trainer go dark as their Pokemon faint.
   useEffect(() => {
-    if (!scene3d || !player1HP.length) return;
-    scene3d.team(1, player1HP.map(hp => hp > 0));
-    scene3d.team(2, player2HP.map(hp => hp > 0));
-  }, [scene3d, player1HP, player2HP]);
+    if (!scene3d || !player1Side.length) return;
+    scene3d.team(1, p1.hp.map(hp => hp > 0));
+    scene3d.team(2, p2.hp.map(hp => hp > 0));
+  }, [scene3d, player1Side, player2Side]);
 
   // The battle is over (winner 1 or 2, or 0 for a draw). In 3D a golden trophy
   // rises by the winner first, then the winner screen follows.
@@ -1882,10 +1658,7 @@ function PokemonBattle() {
   const resetGame = () => {
     setPhase('trainer1'); setTrainer1(null); setTrainer2(null);
     setPlayer1Team([]); setPlayer2Team([]); setPlayer1Active(0); setPlayer2Active(0);
-    setPlayer1HP([]); setPlayer2HP([]); setPlayer1Status([null,null,null]); setPlayer2Status([null,null,null]);
-    setPlayer1Boosts([{atk:0,def:0,spd:0},{atk:0,def:0,spd:0},{atk:0,def:0,spd:0}]);
-    setPlayer2Boosts([{atk:0,def:0,spd:0},{atk:0,def:0,spd:0},{atk:0,def:0,spd:0}]);
-    setPlayer1SleepTurns([0,0,0]); setPlayer2SleepTurns([0,0,0]);
+    setPlayer1Side([]); setPlayer2Side([]); setChoosing(null);
     setTurn(1); setMessage(''); setWinner(null); setAnimating(false); setFloatingTexts([]);
     setShowVS(false); setShowConfetti(false); setScene(null); setBrowsing(null);
     setUse3D(false); setScene3d(null); setBusy3D(0);
@@ -1927,282 +1700,175 @@ function PokemonBattle() {
     setLoadingBattle(false);
     playSound('vs'); setShowVS(true);
   };
-  const onVSComplete = () => { setShowVS(false); setPlayer1HP(player1Team.map(p => p.hp)); setPlayer2HP(player2Team.map(p => p.hp)); setPhase('battle'); setMessage(`Battle Start! ${trainer1.name}'s turn!`); };
+  const trainerOf = player => (player === 1 ? trainer1 : trainer2);
+  const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-  const handleSwitch = (newIndex) => {
-    if (animating || busy3D) return;
-    setAnimating(true);
-    const isP1 = turn === 1;
-    const team = isP1 ? player1Team : player2Team;
-    const setActive = isP1 ? setPlayer1Active : setPlayer2Active;
-    const nextTrainer = isP1 ? trainer2 : trainer1;
-    setMessage(`${team[newIndex].name}, go!`);
-    setActive(newIndex);
-    setTimeout(() => { setTurn(turn === 1 ? 2 : 1); setMessage(`${nextTrainer.name}'s turn!`); setAnimating(false); }, 800);
+  // The faster of the two Pokemon that open the battle goes first.
+  const onVSComplete = () => {
+    const first = BattleRules.goesFirst(player1Team[0], player2Team[0]);
+    const quick = (first === 1 ? player1Team : player2Team)[0];
+    setShowVS(false);
+    setPlayer1Side(player1Team.map(BattleRules.newFighter)); setPlayer2Side(player2Team.map(BattleRules.newFighter));
+    setTurn(first); setPhase('battle');
+    setMessage(`Battle Start! ${quick.name} is quicker: ${trainerOf(first).name} goes first!`);
   };
 
-  const doAttack = (attack) => {
+  const passTurn = from => { setTurn(3 - from); setMessage(`${trainerOf(3 - from).name}'s turn!`); setAnimating(false); };
+
+  // Swapping uses up the turn. The one called back loses its boosts.
+  const handleSwitch = async (newIndex) => {
     if (animating || busy3D) return;
     setAnimating(true);
+    const [side, active, setSide, setActive] = turn === 1 ? [player1Side, player1Active, setPlayer1Side, setPlayer1Active] : [player2Side, player2Active, setPlayer2Side, setPlayer2Active];
+    setSide(side.map((f, i) => (i === active ? BattleRules.rested(f) : f)));
+    setMessage(`${side[newIndex].pokemon.name}, go!`);
+    setActive(newIndex);
+    await wait(800);
+    passTurn(turn);
+  };
 
-    const isP1 = turn === 1;
-    const attacker = isP1 ? player1Team[player1Active] : player2Team[player2Active];
-    const defender = isP1 ? player2Team[player2Active] : player1Team[player1Active];
-    const attackerStatus = isP1 ? player1Status[player1Active] : player2Status[player2Active];
-    const attackerBoosts = isP1 ? player1Boosts[player1Active] : player2Boosts[player2Active];
-    const defenderBoosts = isP1 ? player2Boosts[player2Active] : player1Boosts[player1Active];
-    const defenderHP = isP1 ? [...player2HP] : [...player1HP];
-    const setDefenderHP = isP1 ? setPlayer2HP : setPlayer1HP;
-    const defenderActive = isP1 ? player2Active : player1Active;
-    const setDefenderActive = isP1 ? setPlayer2Active : setPlayer1Active;
-    const defenderTeam = isP1 ? player2Team : player1Team;
-    const defenderStatusArr = isP1 ? [...player2Status] : [...player1Status];
-    const setDefenderStatus = isP1 ? setPlayer2Status : setPlayer1Status;
-    const attackerHP = isP1 ? [...player1HP] : [...player2HP];
-    const setAttackerHP = isP1 ? setPlayer1HP : setPlayer2HP;
-    const attackerActive = isP1 ? player1Active : player2Active;
-    const attackerBoostsArr = isP1 ? [...player1Boosts] : [...player2Boosts];
-    const setAttackerBoosts = isP1 ? setPlayer1Boosts : setPlayer2Boosts;
-    const sleepTurns = isP1 ? [...player1SleepTurns] : [...player2SleepTurns];
-    const setSleepTurns = isP1 ? setPlayer1SleepTurns : setPlayer2SleepTurns;
-    const attackerStatusArr = isP1 ? [...player1Status] : [...player2Status];
-    const setAttackerStatus = isP1 ? setPlayer1Status : setPlayer2Status;
-    const attackerSide = isP1 ? 'left' : 'right';
-    const defenderSide = isP1 ? 'right' : 'left';
+  // One turn. battle-rules.js decides everything that happens; this shows it, and
+  // takes the health off at the moment the attack lands.
+  const doAttack = (slot) => {
+    if (animating || busy3D) return;
+    setAnimating(true);
+    playTurn(slot).catch(err => { console.error(err); setChoosing(null); setFaintingPokemon(null); passTurn(turn); });
+  };
 
-    // Status checks
-    if (attackerStatus === 'sleep') {
-      sleepTurns[attackerActive]++;
-      setSleepTurns(sleepTurns);
-      if (sleepTurns[attackerActive] >= 2 + Math.floor(Math.random() * 2)) {
-        attackerStatusArr[attackerActive] = null; setAttackerStatus(attackerStatusArr);
-        sleepTurns[attackerActive] = 0; setSleepTurns(sleepTurns);
-        setMessage(`${attacker.name} woke up!`); addFloatingText('AWAKE!', '#4CAF50', true, attackerSide);
-      } else {
-        setMessage(`${attacker.name} is asleep!`); addFloatingText('💤 ZZZ', '#3B9AE1', true, attackerSide);
-        setTimeout(() => { setTurn(turn === 1 ? 2 : 1); setMessage(`${turn === 1 ? trainer2.name : trainer1.name}'s turn!`); setAnimating(false); }, 1200);
-        return;
-      }
-    }
-    
-    if (attackerStatus === 'frozen') {
-      if (Math.random() < 0.2) { attackerStatusArr[attackerActive] = null; setAttackerStatus(attackerStatusArr); setMessage(`${attacker.name} thawed!`); addFloatingText('THAWED!', '#51C4D3', true, attackerSide); }
-      else { setMessage(`${attacker.name} is frozen!`); addFloatingText('🧊 FROZEN', '#51C4D3', true, attackerSide); setTimeout(() => { setTurn(turn === 1 ? 2 : 1); setMessage(`${turn === 1 ? trainer2.name : trainer1.name}'s turn!`); setAnimating(false); }, 1200); return; }
-    }
-    
-    if (attackerStatus === 'paralysis' && Math.random() < 0.25) {
-      setMessage(`${attacker.name} is paralyzed!`); addFloatingText("CAN'T MOVE!", '#FFD93D', true, attackerSide);
-      setTimeout(() => { setTurn(turn === 1 ? 2 : 1); setMessage(`${turn === 1 ? trainer2.name : trainer1.name}'s turn!`); setAnimating(false); }, 1200);
-      return;
-    }
+  const playTurn = async (slot) => {
+    const us = turn, them = 3 - turn;
+    const sides = { 1: player1Side, 2: player2Side }, active = { 1: player1Active, 2: player2Active };
+    const where = player => (player === 1 ? 'left' : 'right');
+    const say = (text, color, player, large = true) => addFloatingText(text, color, large, where(player));
+    const flash = color => { setScreenFlash(color); setTimeout(() => setScreenFlash(null), 300); };
+    const put = (player, fighter) => {
+      sides[player] = sides[player].map((f, i) => (i === active[player] ? fighter : f));
+      (player === 1 ? setPlayer1Side : setPlayer2Side)(sides[player]);
+    };
+    const before = sides[us][active[us]], target = sides[them][active[them]];
+    const me = before.pokemon, foe = target.pokemon;
+    const t = BattleRules.takeTurn({ attacker: before, defender: target, slot, place: scene.id });
+    const meAfter = { ...t.me, hp: t.me.hp + (t.ailment ? t.ailment.damage : 0) };   // the ailment hurts last
 
-    setMessage(`${attacker.name} used ${attack.name}!`);
-    
-    // Play attack sound based on type!
-    playAttackSound(attack.type);
-    
-    // Roll for a miss or a dodge now, so the 3D attack already knows how it ends.
-    // Speed lets the defender slip away, but priority moves are too quick to dodge.
-    const support = attack.heal || attack.fullHeal || attack.boostAtk || attack.boostDef || attack.boostSpd || attack.transform;
-    const missed = !support && Math.random() * 100 > attack.accuracy;
-    const atkSpd = attacker.spd * (1 + attackerBoosts.spd * 0.5);
-    const defSpd = defender.spd * (1 + defenderBoosts.spd * 0.5);
-    const dodged = !support && !missed && !attack.priority && Math.random() * 100 < getDodgeChance(defSpd, atkSpd);
-    setAttackAnim({ type: attack.type, side: attackerSide, kind: attack.heal || attack.fullHeal ? 'heal' : support ? 'boost' : 'attack', result: missed ? 'miss' : dodged ? 'dodge' : 'hit' });
-    setTimeout(() => setAttackAnim(null), 600);
-
-    setTimeout(() => {
-      // Healing
-      if (attack.heal || attack.fullHeal) {
-        const healAmount = attack.fullHeal ? attacker.hp : Math.floor(attacker.hp * (attack.heal / 100));
-        const actualHeal = Math.min(healAmount, attacker.hp - attackerHP[attackerActive]);
-        attackerHP[attackerActive] = Math.min(attacker.hp, attackerHP[attackerActive] + healAmount);
-        setAttackerHP(attackerHP);
-        playSound('heal');
-        addFloatingText(`+${actualHeal}`, '#4CAF50', true, attackerSide);
-        setScreenFlash('#4CAF5066'); setTimeout(() => setScreenFlash(null), 300);
-        if (attack.selfSleep) { attackerStatusArr[attackerActive] = 'sleep'; setAttackerStatus(attackerStatusArr); sleepTurns[attackerActive] = 0; setSleepTurns(sleepTurns); setTimeout(() => addFloatingText('💤', '#3B9AE1', false, attackerSide), 400); }
-        setTimeout(() => { setTurn(turn === 1 ? 2 : 1); setMessage(`${turn === 1 ? trainer2.name : trainer1.name}'s turn!`); setAnimating(false); }, 1000);
-        return;
-      }
-      
-      // Stat boosts
-      if (attack.boostAtk || attack.boostDef || attack.boostSpd) {
-        const newBoosts = {...attackerBoostsArr[attackerActive]};
-        let txt = '';
-        const boostAmount = attack.boostAtk2 ? 2 : 1;
-        if (attack.boostAtk) { newBoosts.atk = Math.min(6, newBoosts.atk + boostAmount); txt += 'ATK '; }
-        if (attack.boostDef) { newBoosts.def = Math.min(6, newBoosts.def + 1); txt += 'DEF '; }
-        if (attack.boostSpd) { newBoosts.spd = Math.min(6, newBoosts.spd + 1); txt += 'SPD '; }
-        attackerBoostsArr[attackerActive] = newBoosts; setAttackerBoosts(attackerBoostsArr);
-        playSound('boost');
-        addFloatingText(`📈 ${txt}UP!`, '#FFD700', true, attackerSide);
-        setScreenFlash('#FFD70044'); setTimeout(() => setScreenFlash(null), 300);
-        setTimeout(() => { setTurn(turn === 1 ? 2 : 1); setMessage(`${turn === 1 ? trainer2.name : trainer1.name}'s turn!`); setAnimating(false); }, 1000);
-        return;
-      }
-
-      // Transform
-      if (attack.transform) {
-        const setAttackerTeam = isP1 ? setPlayer1Team : setPlayer2Team;
-        const attackerTeam = isP1 ? player1Team : player2Team;
-        const newTeam = attackerTeam.map((p, i) => {
-          if (i !== attackerActive) return p;
-          return { ...p, atk: defender.atk, def: defender.def, spd: defender.spd, type: defender.type, img: defender.img, attacks: defender.attacks.map(a => ({...a})), transformed: true, originalName: p.name };
-        });
-        setAttackerTeam(newTeam);
-        playSound('boost');
-        addFloatingText('TRANSFORMED!', '#DA70D6', true, attackerSide);
-        setScreenFlash('#DA70D666'); setTimeout(() => setScreenFlash(null), 300);
-        setMessage(`${attacker.name} transformed into ${defender.name}!`);
-        setTimeout(() => { setTurn(turn === 1 ? 2 : 1); setMessage(`${turn === 1 ? trainer2.name : trainer1.name}'s turn!`); setAnimating(false); }, 1200);
-        return;
-      }
-
-      // Accuracy check
-      if (missed) {
-        playSound('miss');
-        addFloatingText('MISS!', '#888', true, defenderSide);
-        setTimeout(() => { setTurn(turn === 1 ? 2 : 1); setMessage(`${turn === 1 ? trainer2.name : trainer1.name}'s turn!`); setAnimating(false); }, 1200);
-        return;
-      }
-
-      // Dodge check (rolled above)
-      if (dodged) {
-        playSound('miss');
-        setMessage(`${defender.name} dodged!`);
-        addFloatingText('💨 DODGED!', '#9AA9FE', true, defenderSide);
-        setTimeout(() => { setTurn(turn === 1 ? 2 : 1); setMessage(`${turn === 1 ? trainer2.name : trainer1.name}'s turn!`); setAnimating(false); }, 1200);
-        return;
-      }
-
-      // Status moves
-      if (attack.power === 0 && attack.effect) {
-        if (!defenderStatusArr[defenderActive]) {
-          defenderStatusArr[defenderActive] = attack.effect; setDefenderStatus(defenderStatusArr);
-          addFloatingText(`${STATUS_DATA[attack.effect].name}!`, STATUS_DATA[attack.effect].color, true, defenderSide);
-          setScreenFlash(STATUS_DATA[attack.effect].color + '66'); setTimeout(() => setScreenFlash(null), 300);
-        } else { addFloatingText('FAILED!', '#888', false, defenderSide); }
-        setTimeout(() => { setTurn(turn === 1 ? 2 : 1); setMessage(`${turn === 1 ? trainer2.name : trainer1.name}'s turn!`); setAnimating(false); }, 1200);
-        return;
-      }
-
-      // Damage calculation
-      const effectiveness = getEffectiveness(attack.type, defender.type);
-      const atkStat = attacker.atk * (1 + attackerBoosts.atk * 0.5);
-      const defStat = defender.def * (1 + defenderBoosts.def * 0.5);
-      const critChance = attack.critBoost ? 0.25 : 0.0625;
-      const isCrit = Math.random() < critChance;
-      const critMult = isCrit ? 1.5 : 1;
-      const randomMult = 0.85 + Math.random() * 0.15;
-      let damage = Math.floor(((22 * attack.power * (atkStat / defStat)) / 50 + 2) * effectiveness * critMult * randomMult);
-      if (attackerStatus === 'burn') damage = Math.floor(damage * 0.5);
-      damage = Math.max(1, damage);
-      if (effectiveness === 0) damage = 0;
-      
-      // Recoil
-      if (attack.recoil) {
-        const recoilDmg = Math.floor(damage * attack.recoil / 100);
-        attackerHP[attackerActive] = Math.max(0, attackerHP[attackerActive] - recoilDmg);
-        setAttackerHP(attackerHP);
-        setTimeout(() => addFloatingText(`-${recoilDmg}`, '#FF8800', false, attackerSide), 500);
-      }
-
-      // Play defender hurt cry!
-      if (damage > 0) {
-        setTimeout(() => playPokemonCry(defender.cry), 150);
-      }
-
-      setFlashTarget(isP1 ? 2 : 1);
-      setTimeout(() => { setFlashTarget(null); setShakeTarget(isP1 ? 2 : 1); setTimeout(() => setShakeTarget(null), 400); }, 100);
-
-      if (effectiveness > 1) {
-        playSound('superEffective');
-        setScreenFlash('#FFD70088');
-        setTimeout(() => { addFloatingText('SUPER EFFECTIVE!', '#FFD700', true, defenderSide); setTimeout(() => addFloatingText(`-${damage}`, '#FF4444', true, defenderSide), 250); }, 150);
-      } else if (effectiveness < 1 && effectiveness > 0) {
-        Sounds.play('hit', { volume: 0.5 });
-        setTimeout(() => { addFloatingText('Not effective...', '#888', false, defenderSide); setTimeout(() => addFloatingText(`-${damage}`, '#FFAA44', false, defenderSide), 250); }, 150);
-      } else if (effectiveness === 0) {
-        playSound('miss');
-        addFloatingText('NO EFFECT!', '#666', true, defenderSide);
-        setTimeout(() => { setTurn(turn === 1 ? 2 : 1); setMessage(`${turn === 1 ? trainer2.name : trainer1.name}'s turn!`); setAnimating(false); }, 1200);
-        return;
-      } else {
-        Sounds.play('hit');
-        setTimeout(() => addFloatingText(`-${damage}`, '#FF4444', true, defenderSide), 150);
-      }
-      
-      if (isCrit) { playSound('crit'); setTimeout(() => addFloatingText('CRITICAL!', '#FF6B6B', true, defenderSide), 50); setScreenFlash('#FF444488'); }
-      setTimeout(() => setScreenFlash(null), 300);
-
-      defenderHP[defenderActive] = Math.max(0, defenderHP[defenderActive] - damage);
-      setDefenderHP(defenderHP);
-
-      if (attack.selfDestruct) { attackerHP[attackerActive] = 0; setAttackerHP(attackerHP); addFloatingText('💥 BOOM!', '#FF6B35', true, attackerSide); }
-      if (attack.drainHP && damage > 0) { const drain = Math.floor(damage / 2); attackerHP[attackerActive] = Math.min(attacker.hp, attackerHP[attackerActive] + drain); setAttackerHP(attackerHP); setTimeout(() => addFloatingText(`+${drain}`, '#4CAF50', false, attackerSide), 600); }
-      if (attack.effect && attack.effectChance && Math.random() * 100 < attack.effectChance && !defenderStatusArr[defenderActive]) { defenderStatusArr[defenderActive] = attack.effect; setDefenderStatus(defenderStatusArr); setTimeout(() => addFloatingText(`${STATUS_DATA[attack.effect].icon}`, STATUS_DATA[attack.effect].color, false, defenderSide), 700); }
-
-      setTimeout(() => {
-        const attackerFainted = attackerHP[attackerActive] <= 0;
-        const defenderFainted = defenderHP[defenderActive] <= 0;
-        if (attackerFainted || defenderFainted) {
-          playSound('faint');
-          setFaintingPokemon((attackerFainted ? (isP1 ? 1 : 2) : 0) | (defenderFainted ? (isP1 ? 2 : 1) : 0));
-          if (defenderFainted) {
-            addFloatingText('K.O.!', '#FF4444', true, defenderSide);
-            setScreenFlash('#00000088'); setTimeout(() => setScreenFlash(null), 400);
-          }
-          setTimeout(() => {
-            setFaintingPokemon(null);
-            const nextAttacker = attackerHP.findIndex(hp => hp > 0);
-            const nextDefender = defenderHP.findIndex(hp => hp > 0);
-            if (nextAttacker === -1 && nextDefender === -1) { endBattle(0); return; }
-            if (nextAttacker === -1) { endBattle(isP1 ? 2 : 1); return; }
-            if (nextDefender === -1) { endBattle(turn); return; }
-            if (attackerFainted) { if (isP1) setPlayer1Active(nextAttacker); else setPlayer2Active(nextAttacker); }
-            if (defenderFainted) setDefenderActive(nextDefender);
-            switchTurn();
-          }, 1000);
-          return;
+    // Anyone out of health faints, and their trainer sends out the next one.
+    // True when that ends the battle.
+    const faints = async () => {
+      const down = [1, 2].filter(n => sides[n][active[n]].hp <= 0);
+      if (!down.length) return false;
+      playSound('faint');
+      setFaintingPokemon(down.reduce((bits, n) => bits | n, 0));
+      down.forEach(n => say('K.O.!', '#FF4444', n));
+      setScreenFlash('#00000088'); setTimeout(() => setScreenFlash(null), 400);
+      await wait(1100);
+      setFaintingPokemon(null);
+      const canFight = n => sides[n].some(f => f.hp > 0);
+      if (!canFight(1) || !canFight(2)) { endBattle(canFight(1) ? 1 : canFight(2) ? 2 : 0); return true; }
+      for (const n of down) {
+        const ready = sides[n].map((f, i) => i).filter(i => sides[n][i].hp > 0);
+        let next = ready[0];
+        if (ready.length > 1) {
+          setMessage(`${trainerOf(n).name}, who's next?`);
+          next = await new Promise(pick => setChoosing({ player: n, pick }));
+          setChoosing(null);
+          playSound('select');
         }
-        
-        finishTurn();
-      }, 700);
-    }, 500);
-
-    function finishTurn() {
-      const curHP = [...defenderHP];
-      const curStatus = defenderStatusArr[defenderActive];
-      const curActive = defenderActive;
-      const curPokemon = defender;
-      const setCurHP = setDefenderHP;
-      
-      if ((curStatus === 'burn' || curStatus === 'poison') && curHP[curActive] > 0) {
-        const statusDmg = Math.floor(curPokemon.hp / 8);
-        curHP[curActive] = Math.max(0, curHP[curActive] - statusDmg);
-        setCurHP(curHP);
-        setTimeout(() => {
-          addFloatingText(`-${statusDmg}`, curStatus === 'burn' ? '#FF6B35' : '#A040A0', false, defenderSide);
-          if (curHP[curActive] <= 0) {
-            playSound('faint'); setFaintingPokemon(isP1 ? 2 : 1); addFloatingText('K.O.!', '#FF4444', true, defenderSide);
-            setTimeout(() => {
-              setFaintingPokemon(null);
-              const nextAlive = curHP.findIndex((hp) => hp > 0);
-              if (nextAlive === -1) { endBattle(turn); return; }
-              else { if (isP1) setPlayer2Active(nextAlive); else setPlayer1Active(nextAlive); }
-              switchTurn();
-            }, 800);
-            return;
-          }
-          switchTurn();
-        }, 400);
-        return;
+        active[n] = next;
+        (n === 1 ? setPlayer1Active : setPlayer2Active)(next);
       }
-      switchTurn();
+      return false;
+    };
+
+    if (t.recovered) {
+      put(us, { ...before, status: null });
+      const woke = t.recovered === 'woke';
+      setMessage(`${me.name} ${woke ? 'woke up' : 'thawed out'}!`);
+      say(woke ? 'AWAKE!' : 'THAWED!', woke ? '#4CAF50' : '#51C4D3', us);
+      await wait(900);
     }
-    
-    function switchTurn() { setTimeout(() => { setTurn(turn === 1 ? 2 : 1); setMessage(`${turn === 1 ? trainer2.name : trainer1.name}'s turn!`); setAnimating(false); }, 500); }
+
+    if (t.lost) {
+      put(us, meAfter);
+      const [text, float, color] = { sleep: ['is asleep', '💤 ZZZ', '#3B9AE1'], frozen: ['is frozen', '🧊 FROZEN', '#51C4D3'], paralysis: ['is paralyzed', "CAN'T MOVE!", '#FFD93D'] }[t.lost];
+      setMessage(`${me.name} ${text}!`);
+      say(float, color, us);
+      await wait(1200);
+    } else {
+      const { move } = t;
+      setMessage(`${me.name} used ${move.name}!`);
+      playAttackSound(move.type);
+      const kind = t.kind === 'heal' ? 'heal' : t.kind === 'boost' || t.kind === 'transform' ? 'boost' : 'attack';
+      if (scene3d) {
+        // Wait for it to land, but never for ever.
+        const landed = scene3d.attack(us, move.type, kind, t.result === 'none' ? 'hit' : t.result, { name: move.name, power: move.power || 50, crit: t.crit, effect: t.effect });
+        await Promise.race([landed, wait(4000)]);
+      } else {
+        setAttackAnim({ type: move.type, side: where(us) });
+        setTimeout(() => setAttackAnim(null), 600);
+        await wait(500);
+      }
+
+      put(us, meAfter);
+      put(them, t.foe);
+      if (t.kind === 'heal') {
+        playSound('heal');
+        say(t.healed ? `+${t.healed}` : 'ALREADY FULL!', '#4CAF50', us);
+        flash('#4CAF5066');
+        if (move.selfSleep) setTimeout(() => say('💤', '#3B9AE1', us, false), 400);
+        await wait(1000);
+      } else if (t.kind === 'boost') {
+        playSound('boost');
+        say(t.raised.length ? `📈 ${t.raised.map(stat => stat.toUpperCase()).join(' ')} UP!` : 'AS HIGH AS IT GOES!', '#FFD700', us);
+        flash('#FFD70044');
+        await wait(1000);
+      } else if (t.kind === 'transform') {
+        playSound('boost');
+        say('TRANSFORMED!', '#DA70D6', us);
+        flash('#DA70D666');
+        setMessage(`${me.name} transformed into ${foe.name}!`);
+        await wait(1200);
+      } else if (t.result !== 'hit') {
+        playSound('miss');
+        if (t.result === 'dodge') setMessage(`${foe.name} dodged!`);
+        say(...{ miss: ['MISS!', '#888'], dodge: ['💨 DODGED!', '#9AA9FE'], none: ['NO EFFECT!', '#999'] }[t.result], them);
+        if (move.selfDestruct && meAfter.hp <= 0) say('💥 BOOM!', '#FF6B35', us);
+        await wait(1100);
+      } else {
+        if (t.damage) {
+          scene3d?.hit(them);
+          if (!scene3d) { setFlashTarget(them); setTimeout(() => { setFlashTarget(null); setShakeTarget(them); setTimeout(() => setShakeTarget(null), 400); }, 100); }
+          setTimeout(() => playPokemonCry(foe.cry), 150);
+          if (t.effect > 1) playSound('superEffective');
+          else Sounds.play('hit', t.effect < 1 ? { volume: 0.5 } : undefined);
+          if (t.crit) playSound('crit');
+          flash(t.crit ? '#FF444488' : t.effect > 1 ? '#FFD70088' : '#FFFFFF33');
+          // One line after another, so each can be read.
+          const lines = [t.crit && ['CRITICAL!', '#FF6B6B'], t.effect > 1 && ['SUPER EFFECTIVE!', '#FFD700'], t.effect < 1 && ['Not effective...', '#aaa', false], [`-${t.damage}`, t.effect < 1 ? '#FFAA44' : '#FF4444'], t.hungOn && ['HUNG ON!', '#7CFFB2'], t.melted && ['THAWED!', '#51C4D3']].filter(Boolean);
+          lines.forEach(([text, color, large], i) => setTimeout(() => say(text, color, them, large), 80 + i * 220));
+          if (t.hungOn) setMessage(`${foe.name} hung on!`);
+          if (t.recoil) setTimeout(() => say(`-${t.recoil}`, '#FF8800', us, false), 500);
+          if (t.drained) setTimeout(() => say(`+${t.drained}`, '#4CAF50', us, false), 600);
+          if (move.selfDestruct) say('💥 BOOM!', '#FF6B35', us);
+        }
+        if (t.caught) {
+          const { icon, name, color } = STATUS_DATA[t.caught];
+          setTimeout(() => say(`${icon} ${name}!`, color, them), t.damage ? 750 : 0);
+          if (!t.damage) flash(`${color}66`);
+        }
+        await wait(t.damage ? 1000 : 1200);
+      }
+      if (await faints()) return;
+    }
+
+    if (t.ailment && meAfter.hp > 0) {
+      put(us, t.me);
+      const { icon, color, name } = STATUS_DATA[t.ailment.status];
+      setMessage(`${me.name} is ${name.toLowerCase()}!`);
+      say(`${icon} -${t.ailment.damage}`, color, us);
+      scene3d?.hit(us, { power: 0.4 });
+      await wait(900);
+      if (await faints()) return;
+    }
+    passTurn(us);
   };
 
   if (showVS) return <VSScreen team1={player1Team} team2={player2Team} trainer1={trainer1} trainer2={trainer2} onComplete={onVSComplete} />;
@@ -2322,26 +1988,27 @@ function PokemonBattle() {
         <BackButton onClick={goBack} />
         <div style={{ position: 'relative', zIndex: 1, padding: '10px', textAlign: 'center' }}>
           <h2 style={{ color: '#FFD700', fontSize: '20px', margin: '0 0 10px 0' }}>Where do you want to battle?</h2>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '8px', maxWidth: '720px', margin: '0 auto' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: landscape ? 'repeat(5, 1fr)' : 'repeat(2, 1fr)', gap: '8px', maxWidth: '760px', margin: '0 auto' }}>
             {SCENES.map(s => {
               const isSelected = scene?.id === s.id;
+              const helps = BattleRules.PLACE_TYPES[s.id].map(t => TYPE_DATA[t].icon).join('');
               return (
                 <div key={s.id} onClick={() => { playSound('select'); setScene(s); }} style={{
-                  height: '84px', borderRadius: '12px', background: s.css, cursor: 'pointer',
+                  height: landscape ? '76px' : '92px', borderRadius: '12px', background: `url(arenas/thumbs/${s.id}.jpg) center / cover, ${s.css}`, cursor: 'pointer', overflow: 'hidden',
                   border: isSelected ? '3px solid #FFD700' : '2px solid #444',
                   boxShadow: isSelected ? '0 0 14px #FFD700' : 'none',
                   transform: isSelected ? 'scale(1.05)' : 'scale(1)', transition: 'all 0.2s',
-                  display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', textShadow: '0 2px 4px #000'
+                  display: 'flex', flexDirection: 'column', justifyContent: 'flex-end'
                 }}>
-                  <div style={{ fontSize: '32px' }}>{s.icon}</div>
-                  <div style={{ color: 'white', fontWeight: 'bold', fontSize: '14px' }}>{s.name}</div>
+                  <div style={{ padding: '10px 4px 3px', background: 'linear-gradient(transparent, rgba(0,0,0,0.8))', color: 'white', fontWeight: 'bold', fontSize: '13px', textShadow: '0 1px 3px #000' }}>{s.name}{helps && <span style={{ fontSize: '11px' }}> ⭐{helps}</span>}</div>
                 </div>
               );
             })}
           </div>
+          <button onClick={() => { playSound('select'); const others = SCENES.filter(s => s.id !== scene?.id); setScene(others[Math.floor(Math.random() * others.length)]); }} style={{ marginTop: '10px', marginRight: scene ? '10px' : 0, padding: '10px 18px', fontSize: '16px', fontWeight: 'bold', background: 'linear-gradient(180deg, #7E57C2 0%, #4527A0 100%)', color: 'white', border: '2px solid #B39DDB', borderRadius: '10px', cursor: 'pointer' }}>🎲 Surprise me!</button>
           {scene && (
             <button disabled={loadingBattle} onClick={startBattle} style={{
-              marginTop: '12px', padding: '10px 30px', fontSize: '16px', fontWeight: 'bold',
+              marginTop: '10px', padding: '10px 30px', fontSize: '16px', fontWeight: 'bold',
               background: 'linear-gradient(180deg, #4CAF50 0%, #2E7D32 100%)', color: 'white',
               border: '2px solid #81C784', borderRadius: '10px', cursor: 'pointer'
             }}>
@@ -2354,11 +2021,13 @@ function PokemonBattle() {
   }
 
   if (phase === 'battle' && use3D) {
-    const p1Pokemon = player1Team[player1Active];
-    const p2Pokemon = player2Team[player2Active];
+    const p1Pokemon = p1.team[player1Active];
+    const p2Pokemon = p2.team[player2Active];
     const currentPokemon = turn === 1 ? p1Pokemon : p2Pokemon;
     const currentTrainer = turn === 1 ? trainer1 : trainer2;
-    const defenderType = turn === 1 ? p2Pokemon.type : p1Pokemon.type;
+    const foePokemon = turn === 1 ? p2Pokemon : p1Pokemon;
+    const moves = BattleRules.movesOf(turn === 1 ? player1Side[player1Active] : player2Side[player2Active]);
+    const whosNext = choosing && <WhosNext trainer={trainerOf(choosing.player)} side={choosing.player === 1 ? player1Side : player2Side} onPick={choosing.pick} />;
     const locked = animating || busy3D > 0;
     // The battlefield fills the whole screen. The turn message floats at the
     // top, and the move buttons float on the left beside player 1's trainer,
@@ -2367,10 +2036,11 @@ function PokemonBattle() {
     return (
       <div style={{ height: 'var(--vh, 100vh)', position: 'relative', overflow: 'hidden', fontFamily: "'Segoe UI', sans-serif", background: '#000' }}>
         {screenFlash && <ScreenFlash color={screenFlash} />}
+        {whosNext}
         <div style={{ position: 'absolute', inset: 0 }}>
           <Battle3DStage arena={scene.id} trainers={[trainer1.id, trainer2.id]} onReady={setScene3d} onError={() => { setScene3d(null); setUse3D(false); }} />
-          <HudCard trainer={trainer2} team={player2Team} hpArray={player2HP} activeIndex={player2Active} statuses={player2Status} boosts={player2Boosts} isTurn={turn === 2} canSwitch={turn === 2 && !locked} onSwitch={handleSwitch} style={{ top: '6px', left: 'calc(6px + env(safe-area-inset-left))' }} />
-          <HudCard trainer={trainer1} team={player1Team} hpArray={player1HP} activeIndex={player1Active} statuses={player1Status} boosts={player1Boosts} isTurn={turn === 1} canSwitch={turn === 1 && !locked} onSwitch={handleSwitch} style={{ bottom: 'calc(6px + env(safe-area-inset-bottom))', right: 'calc(6px + env(safe-area-inset-right))' }} />
+          <HudCard trainer={trainer2} team={p2.team} hpArray={p2.hp} activeIndex={player2Active} statuses={p2.statuses} boosts={p2.boosts} isTurn={turn === 2} canSwitch={turn === 2 && !locked} onSwitch={handleSwitch} style={{ top: '6px', left: 'calc(6px + env(safe-area-inset-left))' }} />
+          <HudCard trainer={trainer1} team={p1.team} hpArray={p1.hp} activeIndex={player1Active} statuses={p1.statuses} boosts={p1.boosts} isTurn={turn === 1} canSwitch={turn === 1 && !locked} onSwitch={handleSwitch} style={{ bottom: 'calc(6px + env(safe-area-inset-bottom))', right: 'calc(6px + env(safe-area-inset-right))' }} />
           {floatingTexts.map(ft => <FloatingText key={ft.id} text={ft.text} color={ft.color} large={ft.large} x={ft.x} y={ft.y} />)}
         </div>
         <div style={{ position: 'absolute', zIndex: 3, top: '8px', left: '50%', transform: 'translateX(-50%)', maxWidth: '42%', textAlign: 'center', padding: '3px 12px', borderRadius: '14px', background: 'rgba(0,0,0,0.6)', color: currentTrainer.color, fontSize: '15px', fontWeight: 'bold', textShadow: '0 1px 2px #000' }}>{message}</div>
@@ -2380,7 +2050,7 @@ function PokemonBattle() {
             {currentTrainer.name}'s {currentPokemon.name}
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '3px' }}>
-            {currentPokemon.attacks.map((attack, i) => <AttackButton key={i} attack={attack} disabled={locked} onClick={() => doAttack(attack)} defenderType={defenderType} slotIndex={i} />)}
+            {moves.map(({ move, slot, left }, i) => <AttackButton key={i} attack={move} left={left} foe={foePokemon} place={scene.id} disabled={locked} onClick={() => doAttack(slot)} slotIndex={i} />)}
           </div>
         </div>
         <style>{`@keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }`}</style>
@@ -2389,15 +2059,18 @@ function PokemonBattle() {
   }
 
   if (phase === 'battle') {
-    const p1Pokemon = player1Team[player1Active];
-    const p2Pokemon = player2Team[player2Active];
+    const p1Pokemon = p1.team[player1Active];
+    const p2Pokemon = p2.team[player2Active];
     const currentPokemon = turn === 1 ? p1Pokemon : p2Pokemon;
     const currentTrainer = turn === 1 ? trainer1 : trainer2;
-    const defenderType = turn === 1 ? p2Pokemon.type : p1Pokemon.type;
+    const foePokemon = turn === 1 ? p2Pokemon : p1Pokemon;
+    const moves = BattleRules.movesOf(turn === 1 ? player1Side[player1Active] : player2Side[player2Active]);
+    const whosNext = choosing && <WhosNext trainer={trainerOf(choosing.player)} side={choosing.player === 1 ? player1Side : player2Side} onPick={choosing.pick} />;
     return (
       <div style={{ height: 'var(--vh, 100vh)', position: 'relative', fontFamily: "'Segoe UI', sans-serif", display: 'flex', flexDirection: 'column' }}>
         <AnimatedBackground battle scene={scene} />
         {screenFlash && <ScreenFlash color={screenFlash} />}
+        {whosNext}
         {attackAnim && <AttackAnimation type={attackAnim.type} side={attackAnim.side} />}
         {floatingTexts.map(ft => <FloatingText key={ft.id} text={ft.text} color={ft.color} large={ft.large} x={ft.x} />)}
         
@@ -2413,8 +2086,8 @@ function PokemonBattle() {
               <img src={trainer2.img} alt={trainer2.name} style={{ width: '18px', height: '18px', imageRendering: 'pixelated' }} />
               {turn === 2 && <span style={{ animation: 'pulse 1s infinite' }}>◀</span>}
             </div>
-            <TeamIndicator team={player2Team} hpArray={player2HP} activeIndex={player2Active} statuses={player2Status} canSwitch={turn === 2 && !animating} onSwitch={handleSwitch} />
-            <BattlePokemon pokemon={p2Pokemon} hp={player2HP[player2Active]} maxHp={p2Pokemon.hp} status={player2Status[player2Active]} statBoosts={player2Boosts[player2Active]} shaking={shakeTarget === 2} flashing={flashTarget === 2} fainting={!!(faintingPokemon & 2)} isActive={turn === 2} />
+            <TeamIndicator team={p2.team} hpArray={p2.hp} activeIndex={player2Active} statuses={p2.statuses} canSwitch={turn === 2 && !animating} onSwitch={handleSwitch} />
+            <BattlePokemon pokemon={p2Pokemon} hp={p2.hp[player2Active]} maxHp={p2Pokemon.hp} status={p2.statuses[player2Active]} statBoosts={p2.boosts[player2Active]} shaking={shakeTarget === 2} flashing={flashTarget === 2} fainting={!!(faintingPokemon & 2)} isActive={turn === 2} />
           </div>
 
           {/* Player 1 */}
@@ -2424,8 +2097,8 @@ function PokemonBattle() {
               <img src={trainer1.img} alt={trainer1.name} style={{ width: '18px', height: '18px', imageRendering: 'pixelated' }} />
               <span style={{ color: trainer1.color }}>{trainer1.name}</span>
             </div>
-            <TeamIndicator team={player1Team} hpArray={player1HP} activeIndex={player1Active} statuses={player1Status} canSwitch={turn === 1 && !animating} onSwitch={handleSwitch} />
-            <BattlePokemon pokemon={p1Pokemon} hp={player1HP[player1Active]} maxHp={p1Pokemon.hp} status={player1Status[player1Active]} statBoosts={player1Boosts[player1Active]} shaking={shakeTarget === 1} flashing={flashTarget === 1} fainting={!!(faintingPokemon & 1)} isActive={turn === 1} />
+            <TeamIndicator team={p1.team} hpArray={p1.hp} activeIndex={player1Active} statuses={p1.statuses} canSwitch={turn === 1 && !animating} onSwitch={handleSwitch} />
+            <BattlePokemon pokemon={p1Pokemon} hp={p1.hp[player1Active]} maxHp={p1Pokemon.hp} status={p1.statuses[player1Active]} statBoosts={p1.boosts[player1Active]} shaking={shakeTarget === 1} flashing={flashTarget === 1} fainting={!!(faintingPokemon & 1)} isActive={turn === 1} />
           </div>
 
           {/* Moves for whoever's turn it is */}
@@ -2437,7 +2110,7 @@ function PokemonBattle() {
                 {currentPokemon.name}
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '2px' }}>
-                {currentPokemon.attacks.map((attack, i) => <AttackButton key={i} attack={attack} disabled={animating} onClick={() => doAttack(attack)} defenderType={defenderType} slotIndex={i} />)}
+                {moves.map(({ move, slot, left }, i) => <AttackButton key={i} attack={move} left={left} foe={foePokemon} place={scene.id} disabled={animating} onClick={() => doAttack(slot)} slotIndex={i} />)}
               </div>
             </div>
           </div>

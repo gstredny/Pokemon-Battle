@@ -6,7 +6,7 @@ It runs on Three.js from `vendor/three.min.js` and needs no build step.
 ## The showcase, for a phone
 
 `dev/showcase.html` (https://gstredny.github.io/Pokemon-Battle/dev/showcase.html)
-shows everything the 3D world has: tabs for the six places, every kid monster
+shows everything the 3D world has: tabs for the ten places, every kid monster
 and some real Pokemon, all 18 move effects plus a dodge and a miss, and the
 props (throw a ball, the team stand, the trophy, a faint, the City crowd).
 
@@ -20,15 +20,17 @@ python3 -m http.server 8777 --directory .
 
 Then open http://localhost:8777/dev/arena-harness.html?arena=ocean&t1=ash&t2=misty
 and use the buttons to throw, attack, heal, recall and faint. Query options:
-`arena` (jungle, ocean, mountains, volcano, city, cave), `t1`/`t2` (trainer ids from `TRAINERS` in
+`arena` (jungle, ocean, mountains, volcano, city, cave, stadium, snow, desert, haunted), `t1`/`t2` (trainer ids from `TRAINERS` in
 `index.html`), `p1`/`p2` (a sprite file such as `gengar.gif`), `module` (see below).
 
 ## Play the real game from the terminal
 
 ```
-npm install --no-save playwright react@18 react-dom@18 @babel/standalone   # once
+npm install --no-save playwright react@18.3.1 react-dom@18.3.1 @babel/standalone@8.1.9   # once
 node dev/play-check.mjs          # trainers, teams, arena picker, a whole 3D battle
 node dev/play-check.mjs --no3d   # the same on a phone without 3D: must fall back to 2D
+PLACE='Frozen Peak' node dev/play-check.mjs   # in another place
+node dev/battle-edge-check.cjs   # the battle screen's own code, without a browser
 ```
 
 It fails naming the step that broke or any error the page logged, and leaves
@@ -39,8 +41,10 @@ the CDN, so it runs offline.
 
 `index.html` creates the scene with `Battle3D.create({ container, arena, trainers })`
 and calls into it as the battle state changes: `sendOut(side, pokemon)` when a
-Pokemon becomes active, `recall`, `attack(side, type, kind, result)` (result is
-`'hit'`, `'miss'` or `'dodge'`, rolled before the effect flies), `hit`, `faint`,
+Pokemon becomes active, `recall`, `attack(side, type, kind, result, { name, power,
+crit, effect })` (result is `'hit'`, `'miss'` or `'dodge'`, rolled before the effect
+flies; the promise resolves as it lands, and the game takes the health off then),
+`hit`, `ailing(side, status)` (a burn smokes, a sleeper droops), `faint`,
 `swap` (Ditto's Transform) and `anchor(side)` to float damage numbers over a
 Pokemon. Side 1 is the player near the camera. Pokemon are sized from
 `DEX_HEIGHT` (real heights, kept between 0.5 m and 3.5 m), drawn `SIZE_SCALE`
@@ -56,9 +60,12 @@ bubbles, a wind gust, a bug swarm, fairy stars, steel shards and a dark slash),
 built from the pieces in `effect-kit.js`, which draws its own textures. A hit
 bursts in the type's colours and shakes the camera (harder for rock, ground and
 fighting); a dodge makes the target hop aside; a miss sails wide; a faint gets
-dust and dizzy stars. Real Pokemon are sprite cards inside the scene
-(`sprite-card.js`, the showroom's look): every GIF frame plays (`gif-frames.js`),
-they are lit, cast a real shadow, land with a squash, bounce while waiting and
+dust and dizzy stars. Real Pokemon are the game's own sprites, made
+solid: every GIF frame plays (`gif-frames.js`), and `sprite-relief.js` redraws each
+one on the graphics chip as a smooth, rounded body with a surface of its own (fur,
+scales, rock, feathers, slick or skin: `HIDES` says which Pokemon gets which). Eyes
+and mouths are found first and kept black. Kids' drawings are left as drawn. All
+are lit, cast a real shadow, land with a squash, bounce while waiting and
 flash when hit, and effects pass in front of and behind them. Trainers play
 their Blender clips: Throw, Cheer (the winner) and Slump (the loser), from
 `dev/blender/rig.py`. The arena harness takes `&p1=monsters/smore.png` to show a
@@ -132,7 +139,8 @@ picker because it registers with the same id.
 
 ## Photo places built in Blender
 
-Ocean, Mountains, Volcano, City and Crystal Cave are built in Blender from CC0
+Ocean, Mountains, Volcano, City, Crystal Cave, Stadium, Frozen Peak, Desert Canyon
+and Haunted Ruins are built in Blender from CC0
 scans: a Poly Haven sky photo and its HDR, scanned ground textures, scanned rocks,
 plants and street things from Poly Haven, and lava and building fronts from
 ambientCG. One script builds them, from the repo root:
@@ -163,7 +171,8 @@ Things that bit, so they don't again:
 - Big trees can't be simplified (their needles and leaves are geometry), so
   `cards.py` photographs them onto cut-out cards, with nothing else in the picture.
 - The exporter re-reads some textures from disk, so shrunk copies are saved as files.
-After a rebuild, list any new file in `assets.json` (`node --test tests/places.test.js` checks).
+After a rebuild, list any new file in `assets.json` (`node --test tests/places.test.js`
+checks) and retake its picture for the picker: `node dev/place-picture.mjs snow`.
 
 ## Trainers are Blender models
 
@@ -193,6 +202,21 @@ A trainer model must expose these named objects: `hips`, `torso`, `head`,
 and an empty called `hand` on the right hand where the pokeball attaches. Its
 joints rest unrotated, so idle, cheer and slump drive it like the figure, and
 its `Throw` clip (release at 0.46 s) replaces the procedural throw.
+
+### The family
+
+George, Lauren, Georgie, Dora and Winnie are built by a different script, from a
+real human body with photographed skin, cloth and hair (all CC0):
+
+```
+blender -b -P dev/blender/build_person.py -- george lauren
+```
+
+Their looks live in `dev/blender/people.py`. They have the same joints and clips,
+plus a half-turned joint at every bend that `half-joints.js` drives.
+
+The show trainers keep their own models. `trainer-cloth.js` gives those cloth
+folds, skin and strands of hair as they are drawn.
 
 ## Checking a .glb model
 

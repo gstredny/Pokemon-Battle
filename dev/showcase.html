@@ -41,7 +41,7 @@
   window.errors = [];
   addEventListener('error', e => window.errors.push(String(e.message)));
   const $ = id => document.getElementById(id);
-  const PLACES = [['jungle', 'Jungle', '🌴'], ['ocean', 'Ocean', '🌊'], ['mountains', 'Mountains', '⛰️'], ['volcano', 'Volcano', '🌋'], ['city', 'City', '🏙️'], ['cave', 'Crystal Cave', '💎']];
+  const PLACES = [['jungle', 'Jungle', '🌴'], ['ocean', 'Ocean', '🌊'], ['mountains', 'Mountains', '⛰️'], ['volcano', 'Volcano', '🌋'], ['city', 'City', '🏙️'], ['cave', 'Crystal Cave', '💎'], ['stadium', 'Stadium', '🏟️'], ['snow', 'Frozen Peak', '🏔️'], ['desert', 'Desert Canyon', '🏜️'], ['haunted', 'Haunted Ruins', '👻']];
   const TYPES = [['fire', '🔥'], ['water', '💧'], ['electric', '⚡'], ['grass', '🌿'], ['ice', '❄️'], ['psychic', '🔮'], ['ghost', '👻'], ['dragon', '🐉'], ['fighting', '👊'], ['normal', '⭐'], ['rock', '🪨'], ['ground', '🏜️'], ['poison', '☠️'], ['flying', '🦅'], ['bug', '🐛'], ['fairy', '✨'], ['steel', '🛡️'], ['dark', '🌑']];
   const kid = KID_CARDS.map((card, i) => { const m = monsterFromCard(card, 1000 + i); return { ...m, img: '../' + m.img }; });
   const real = [['Pikachu', 'electric', 'pikachu'], ['Charizard', 'fire', 'charizard'], ['Gengar', 'ghost', 'gengar'], ['Snorlax', 'normal', 'snorlax']]

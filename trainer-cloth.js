@@ -36,17 +36,19 @@ export function dressTrainer(model, look) {
           vec3 plain = diffuseColor.rgb;
           skinness = 1.0 - smoothstep(0.03, 0.10, distance(plain, uSkin));
           hairness = (1.0 - smoothstep(0.02, 0.07, distance(plain, uHair))) * step(1.2, vRest.y);
-          crease = noise3(vRest * vec3(11.0, 26.0, 11.0)) * 0.6 + noise3(vRest * vec3(24.0, 48.0, 24.0) + 5.0) * 0.4;
+          vec3 hang = vRest * vec3(10.0, 9.0, 10.0) + (noise3(vRest * 7.0) - 0.5) * 3.0;   // folds run slantwise, not in rings
+          hang.y += (vRest.x + vRest.z) * 14.0;
+          crease = 1.0 - abs(noise3(hang) - 0.5) * 1.5 - abs(noise3(hang * 2.1 + 5.0) - 0.5) * 0.5;
           strand = noise3(vRest * vec3(95.0, 9.0, 95.0)) * 0.6 + noise3(vRest * vec3(210.0, 14.0, 210.0)) * 0.4;
           float weave = sin(vRest.x * 900.0) * sin(vRest.y * 900.0) * 0.04;
-          vec3 cloth = plain * (0.62 + 0.42 * crease + weave);
+          vec3 cloth = plain * (0.6 + 0.4 * crease + weave);
           vec3 flesh = plain * vec3(0.84, 0.74, 0.70) * (0.94 + 0.12 * noise3(vRest * 60.0));
           vec3 locks = plain * (0.35 + 1.1 * strand) + 0.012 * strand;
           diffuseColor.rgb = mix(mix(cloth, flesh, skinness), locks, hairness);`)
         .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(mix(0.95, 0.52, skinness), 0.42, hairness);')
         .replace('#include <normal_fragment_maps>', `
           #include <normal_fragment_maps>
-          normal = bumped(normal, mix(crease * 0.013 * (1.0 - skinness), strand * 0.006, hairness));`)
+          normal = bumped(normal, mix(crease * 0.011 * (1.0 - skinness), strand * 0.006, hairness));`)
         .replace('#include <emissivemap_fragment>', `
           #include <emissivemap_fragment>
           totalEmissiveRadiance += skinness * plain * vec3(0.16, 0.035, 0.02) * pow(1.0 - abs(normal.z), 2.0);`);

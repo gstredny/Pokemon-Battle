@@ -6,7 +6,7 @@
   // Cries index.html knows how to play.
   const CRIES = ['mouse', 'dragon', 'canine', 'bird', 'turtle', 'frog', 'ghost', 'psychic', 'fighter', 'beast', 'rock', 'whale', 'fairy', 'plant', 'bug'];
   const STATS = ['hp', 'atk', 'def', 'spd'];
-  // Most points one monster may have, so a sibling battle stays fair (Mewtwo has 480).
+  // Most points one monster may have, so a sibling battle stays fair (Mewtwo has 433).
   const MAX_POINTS = 425;
   // What each Trick does in battle.
   const TRICK_EFFECTS = { burn: 'burn', freeze: 'frozen', zap: 'paralysis', poison: 'poison', sleep: 'sleep' };

@@ -11,6 +11,7 @@
   // &bare=1 drops the backdrop and fills the frame: the pick-screen picture (dev/trainer-picture.mjs).
   import * as THREE from '../vendor/three.min.js';
   import { GLTFLoader } from '../vendor/GLTFLoader.min.js';
+  import { halfJoints } from '../half-joints.js';
   window.errors = [];
   const fail = msg => { window.errors.push(msg); document.getElementById('err').textContent += msg + '\n'; };
   window.addEventListener('error', e => fail(String(e.message)));
@@ -35,7 +36,7 @@
   if (bare) { const fill = new THREE.DirectionalLight('#ffffff', 1.6); fill.position.set(0, 1, 3); scene.add(fill); }   // light the face
   const camera = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.05, 100);
   const pivot = new THREE.Group(); scene.add(pivot);
-  let mixer = null, model = null;
+  let mixer = null, model = null, bend = null;
   const info = [];
   window.loaded = false;
   if (url) new GLTFLoader().load(url, gltf => {
@@ -46,6 +47,7 @@
     // Stand it on the ground, centred, and frame it.
     model.position.sub(center).setY(-box.min.y);
     pivot.add(model);
+    bend = halfJoints(model);
     const h = Math.max(size.y, size.x, size.z);
     camera.position.set(0, h * 0.7, h * 2.6);
     camera.lookAt(0, h * 0.45, 0);
@@ -72,6 +74,7 @@
     const now = performance.now(), dt = (now - last) / 1000; last = now;
     if (q.get('spin') !== '0') pivot.rotation.y += dt * 0.6;
     mixer?.update(dt);
+    bend?.();
     renderer.render(scene, camera);
   };
   frame();

@@ -134,7 +134,13 @@ export function charge(fx, at, color, { time = 0.28, radius = 1.1, count = 22, c
 
 // A flat ring on the ground (or facing the camera) that grows and fades.
 export function ring(fx, at, { color = '#fff', from = 0.3, to = 2.5, duration = 0.5, flat = true, width = 0.18, strength = 1 } = {}) {
-  const mesh = glowing(new THREE.Mesh(new THREE.RingGeometry(1 - width, 1, 56), new THREE.MeshBasicMaterial({ color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })));
+  const wave = canvasTexture(`ring-${width}`, 256, (g, s) => {
+    const p = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2), edge = 1 - width;
+    [[0, 0], [edge * 0.7, 0.03], [edge, 0.28], [0.95, 0.9], [1, 0]].forEach(([k, o]) => p.addColorStop(k, `rgba(255,255,255,${o})`));
+    g.fillStyle = p;
+    g.fillRect(0, 0, s, s);
+  });
+  const mesh = glowing(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial({ map: wave, color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: flat, side: THREE.DoubleSide })));
   mesh.position.copy(at);
   if (flat) mesh.rotation.x = -Math.PI / 2;
   else mesh.lookAt(fx.camera.position);
@@ -142,7 +148,7 @@ export function ring(fx, at, { color = '#fff', from = 0.3, to = 2.5, duration = 
   fx.scene.add(mesh);
   return fx.timeline.tween(duration, k => {
     mesh.scale.setScalar(from + (to - from) * (1 - (1 - k) * (1 - k)));
-    mesh.material.opacity = strength * (1 - k);
+    mesh.material.opacity = strength * 0.8 * (1 - k) * (1 - k);
   }).then(() => discard(mesh));
 }
 
@@ -177,46 +183,58 @@ export function beam(fx, from, to, { color, core = '#ffffff', width = 0.3, durat
   return { landed: fx.timeline.wait(reach), done };
 }
 
-// Lightning: a jagged ribbon with real width, redrawn every few frames, and side forks.
+// Lightning: a hair-thin white channel inside a faint coloured sheath, crooked at
+// every scale, with branches that fork off and thin out. It flickers: the path is
+// redrawn a few times and the light drops between strokes.
 export function lightning(fx, a, b, { duration = 0.35, color = '#ffe95a', width = 0.1, jag = 0.5, forks = 2 } = {}) {
-  const n = 14, strips = 1 + forks;
-  const pos = new Float32Array(strips * n * 18);
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  const mesh = glowing(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })));
-  const halo = glowing(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })));
-  mesh.frustumCulled = halo.frustumCulled = false;
-  fx.scene.add(mesh, halo);
-  const p = V(), q = V(), side = V(), eye = V();
-  const path = (from, to, j) => Array.from({ length: n + 1 }, (_, i) => {
-    const edge = i === 0 || i === n ? 0 : 1;
-    return V().lerpVectors(from, to, i / n).add(V(rand(-j, j) * edge, rand(-j, j) * edge * 0.7, rand(-j, j) * edge));
-  });
-  const lay = (points, w, at) => {
-    for (let i = 0; i < n; i++) {
-      p.copy(points[i]); q.copy(points[i + 1]);
-      eye.copy(fx.camera.position).sub(p);
-      side.subVectors(q, p).cross(eye).normalize();
-      const w0 = w * (1 - i / n * 0.5), w1 = w * (1 - (i + 1) / n * 0.5);
-      pos.set([p.x - side.x * w0, p.y - side.y * w0, p.z - side.z * w0, p.x + side.x * w0, p.y + side.y * w0, p.z + side.z * w0, q.x + side.x * w1, q.y + side.y * w1, q.z + side.z * w1,
-        p.x - side.x * w0, p.y - side.y * w0, p.z - side.z * w0, q.x + side.x * w1, q.y + side.y * w1, q.z + side.z * w1, q.x - side.x * w1, q.y - side.y * w1, q.z - side.z * w1], (at * n + i) * 18);
-    }
+  const n = 32, limbs = 1 + forks * 2;
+  const ribbon = (tint, opacity) => {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(limbs * n * 18), 3).setUsage(THREE.DynamicDrawUsage));
+    const m = glowing(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: tint, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })));
+    m.frustumCulled = false;
+    m.userData = { opacity };
+    m.renderOrder = 7;
+    fx.scene.add(m);
+    return m;
+  };
+  const core = ribbon('#ffffff', 1), sheath = ribbon(color, 0.3);
+  const side = V(), eye = V();
+  // Halve the line again and again, each time knocking the middle a little off it.
+  const path = (from, to, j) => {
+    let line = [from.clone(), to.clone()];
+    for (let off = j; line.length <= n; off *= 0.54) line = line.flatMap((p, i) => i ? [V().lerpVectors(line[i - 1], p, rand(0.4, 0.6)).add(V(rand(-off, off), rand(-off, off) * 0.6, rand(-off, off))), p] : [p]);
+    return line;
+  };
+  const lay = (points, w, limb) => {
+    const edge = points.map((p, i) => {
+      side.subVectors(points[Math.min(i + 1, n)], points[Math.max(i - 1, 0)]).cross(eye.copy(fx.camera.position).sub(p)).normalize();
+      return side.clone().multiplyScalar(limb ? 1 - i / n : 1 - i / n * 0.35);
+    });
+    [[core, w * 0.24], [sheath, w * 1.15]].forEach(([m, wide]) => {
+      const out = m.geometry.attributes.position;
+      for (let i = 0; i < n; i++) {
+        const c = (at, s) => [points[at].x + edge[at].x * wide * s, points[at].y + edge[at].y * wide * s, points[at].z + edge[at].z * wide * s];
+        out.array.set([...c(i, -1), ...c(i, 1), ...c(i + 1, 1), ...c(i, -1), ...c(i + 1, 1), ...c(i + 1, -1)], (limb * n + i) * 18);
+      }
+      out.needsUpdate = true;
+    });
   };
   let next = -1;
   return fx.timeline.tween(duration, (k, t) => {
     if (t >= next) {
-      next = t + 0.045;
-      const main = path(a, b, jag * 0.5);
+      next = t + rand(0.04, 0.075);
+      const main = path(a, b, jag * 0.55), long = a.distanceTo(b);
       lay(main, width, 0);
-      for (let f = 1; f < strips; f++) {
-        const from = main[2 + Math.floor(Math.random() * (n - 5))];
-        lay(path(from, V().lerpVectors(from, b, 0.4).add(V(rand(-1.4, 1.4), rand(-1, 0.6), rand(-1, 1))), jag * 0.35), width * 0.45, f);
+      for (let f = 1; f < limbs; f++) {
+        const from = main[3 + Math.floor(Math.random() * (n * 0.7))];
+        const tip = V().subVectors(b, a).normalize().multiplyScalar(long * rand(0.12, 0.3)).add(from).add(V(rand(-1, 1), rand(-0.4, 0.4), rand(-0.6, 0.6)).multiplyScalar(long * 0.16));
+        lay(path(from, tip, jag * 0.25), width * 0.55, f);
       }
-      geo.attributes.position.needsUpdate = true;
     }
-    const o = (Math.random() < 0.15 ? 0.35 : 1) * (1 - k * k);
-    mesh.material.opacity = o; halo.material.opacity = o;
-  }).then(() => { discard(mesh); halo.parent?.remove(halo); halo.material.dispose(); });
+    const lit = (Math.random() < 0.2 ? 0.3 : 1) * (1 - k * k);
+    [core, sheath].forEach(m => { m.material.opacity = m.userData.opacity * lit; });
+  }).then(() => { discard(core); discard(sheath); });
 }
 
 // Marks a hit leaves on the ground, fading after a few seconds.

@@ -6,7 +6,7 @@
 // one frame, shown just as it was drawn, only shaded at its edges.
 import * as THREE from './vendor/three.min.js';
 import { decodeGif } from './gif-frames.js';
-import { hideOf, Relief } from './sprite-relief.js';
+import { hideOf, markFeatures, Relief } from './sprite-relief.js';
 
 const TINTS = { frozen: '#8fd4ff', burn: '#ffd0b8', poison: '#e6c4ff', sleep: '#c8cce0' };
 
@@ -14,7 +14,7 @@ const files = new Map();   // url -> Promise<{ width, height, frames }>
 
 async function frames(url) {
   const bytes = await fetch(url).then(r => { if (!r.ok) throw new Error(`${url}: ${r.status}`); return r.arrayBuffer(); });
-  if (/\.gif$/i.test(url)) return decodeGif(new Uint8Array(bytes));
+  if (/\.gif$/i.test(url)) { const gif = decodeGif(new Uint8Array(bytes)); markFeatures(gif); return gif; }
   const bitmap = await createImageBitmap(new Blob([bytes]));
   const c = new OffscreenCanvas(bitmap.width, bitmap.height);
   const g = c.getContext('2d');
@@ -91,7 +91,7 @@ function solidMaterial(uniforms, hide) {
   m.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, uniforms, { uFuzz: { value: hide.fuzz } });
     shader.vertexShader = 'uniform sampler2D uSurface;\nuniform float uBend, uDepth, uBreath;\n' + shader.vertexShader.replace('#include <begin_vertex>', MOVES);
-    shader.fragmentShader = 'uniform sampler2D uSurface;\nuniform float uFlip, uFuzz;\nvec3 fuzz;\n' + shader.fragmentShader
+    shader.fragmentShader = 'uniform sampler2D uSurface;\nuniform float uFlip, uFuzz, uSky;\nvec3 fuzz;\n' + shader.fragmentShader
       .replace('#include <map_fragment>', `
         vec4 skin = texture2D(map, vMapUv), surface = texture2D(uSurface, vMapUv);
         diffuseColor.rgb *= sRGBTransferEOTF(vec4(skin.rgb, 1.0)).rgb * (surface.a * 1.12);
@@ -101,7 +101,12 @@ function solidMaterial(uniforms, hide) {
         vec3 across = normalize(vec3(normal.z, 0.0, -normal.x));
         normal = normalize(normal * sqrt(max(0.05, 1.0 - dot(tilt, tilt))) + across * tilt.x * uFlip + vec3(0.0, 1.0, 0.0) * tilt.y);
         fuzz = diffuseColor.rgb * pow(1.0 - clamp(normal.z, 0.0, 1.0), 2.2) * uFuzz * (0.55 + 0.45 * normal.y);`)
-      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance = totalEmissiveRadiance * diffuseColor.rgb + fuzz;');
+      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance = totalEmissiveRadiance * diffuseColor.rgb + fuzz;')
+      // Bellies and the undersides of chins see less of the sky.
+      .replace('#include <aomap_fragment>', `
+        float open = uSky * mix(0.45, 1.05, smoothstep(-0.75, 0.45, normal.y));
+        reflectedLight.indirectDiffuse *= open;
+        reflectedLight.indirectSpecular *= open;`);
   };
   return m;
 }
@@ -124,7 +129,7 @@ export class SpriteCard {
     this.texture = new THREE.CanvasTexture(this.canvas);
     this.texture.generateMipmaps = false;
     this.texture.minFilter = THREE.LinearFilter;
-    this.moves = { uSize: { value: new THREE.Vector2(gif.width, gif.height) }, uFlip: { value: 1 }, uBend: { value: 0 }, uBreath: { value: 0 }, uDepth: { value: 0 }, uSurface: { value: null } };
+    this.moves = { uSize: { value: new THREE.Vector2(gif.width, gif.height) }, uFlip: { value: 1 }, uBend: { value: 0 }, uBreath: { value: 0 }, uDepth: { value: 0 }, uSurface: { value: null }, uSky: { value: 1 } };
     if (renderer) {
       this.texture.minFilter = this.texture.magFilter = THREE.NearestFilter;   // read pixel by pixel
       this.relief = new Relief(renderer, this.texture, gif.width, gif.height, hide);
@@ -178,6 +183,7 @@ export class SpriteCard {
     this.root.rotation.set(0, Math.atan2(camera.position.x - this.root.position.x, camera.position.z - this.root.position.z) + actor.yaw, -THREE.MathUtils.degToRad(actor.rot + sway));
     this.mesh.scale.set(w * s * (actor.mirror ? -1 : 1) / (actor.squash * breath), worldH * s * actor.squash * breath, worldH * s);
     this.moves.uFlip.value = actor.mirror ? -1 : 1;
+    this.moves.uSky.value = actor.scene.userData.skyOnFighters ?? 1;
     const bright = Number((/brightness\(([\d.]+)\)/.exec(actor.filter) || [])[1] || 1);
     this.material.emissiveIntensity = this.glow + (bright - 1) * 0.5;
     this.material.color.set(/sepia/.test(actor.filter) ? '#ff7070' : TINTS[actor.status] || '#ffffff');

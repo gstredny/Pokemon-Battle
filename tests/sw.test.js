@@ -24,9 +24,9 @@ test('offline cache saves boot libraries before optional assets', async () => {
   const { context, added } = worker(async () => ({ json: async () => ['index.html', 'battle3d.js'] }));
   await context.saveWholeGame();
   assert.deepEqual(added.slice(0, 3).map(request => request.url), [
-    'https://unpkg.com/react@18/umd/react.production.min.js',
-    'https://unpkg.com/react-dom@18/umd/react-dom.production.min.js',
-    'https://unpkg.com/@babel/standalone/babel.min.js',
+    'https://unpkg.com/react@18.3.1/umd/react.production.min.js',
+    'https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js',
+    'https://unpkg.com/@babel/standalone@8.1.9/babel.min.js',
   ]);
   assert.deepEqual(added.slice(0, 3).map(request => request.mode), ['cors', 'cors', 'cors']);
   assert.deepEqual(added.slice(3).map(request => request.url), ['index.html', 'battle3d.js']);

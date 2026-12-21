@@ -1,15 +1,15 @@
 // Keeps a copy of the game so it still plays with no connection. When online,
 // every file comes from the network first, so a new version shows right away.
 // Bump CACHE_VERSION whenever you change index.html or the artwork.
-const CACHE_VERSION = 'pokemon-battle-v41';
+const CACHE_VERSION = 'pokemon-battle-v42';
 
 const CDN = [
-  'https://unpkg.com/react@18/umd/react.production.min.js',
-  'https://unpkg.com/react-dom@18/umd/react-dom.production.min.js',
-  'https://unpkg.com/@babel/standalone/babel.min.js',
+  'https://unpkg.com/react@18.3.1/umd/react.production.min.js',
+  'https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js',
+  'https://unpkg.com/@babel/standalone@8.1.9/babel.min.js',
 ];
 
-// Take over at once. Saving the whole game (about 40 MB) happens afterwards, so
+// Take over at once. Saving the whole game (about 65 MB) happens afterwards, so
 // a phone never has to finish that download before it sees the new version.
 self.addEventListener('install', () => self.skipWaiting());
 

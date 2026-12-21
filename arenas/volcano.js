@@ -98,7 +98,7 @@ export default photoPlace({
   id: 'volcano', name: 'Volcano', icon: '🌋', blurb: 'Lava rivers under a dusky sky',
   css: 'linear-gradient(180deg, #3a1a2a 0%, #b8452a 38%, #f08a3a 50%, #3a2420 68%, #15100e 100%)',
   look: {
-    sunStrength: 1.2, sunColor: '#ffb27a', hemisphere: 0.35, sky: '#c8a0c0', ground: '#2a1a14',
+    skyOnFighters: 0.6, sunStrength: 1.2, sunColor: '#ffb27a', hemisphere: 0.35, sky: '#c8a0c0', ground: '#2a1a14',
     // The crusts are darkened so only their cracks glow; dusk light would turn grey crust pink.
     tint: { ash_rock: '#5c4e48', volcano_rock: '#4a4040', lava_crust: '#2a2422', lava: '#a07060', moon_rock_01: '#6a605c', moon_rock_03: '#6a605c', namaqualand_rocks_01: '#7a6a62' },
   },

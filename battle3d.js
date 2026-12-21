@@ -15,7 +15,7 @@ import { Particles } from './particles.js';
 import { Glow } from './glow.js';
 import { halfJoints } from './half-joints.js';
 import { dressTrainer } from './trainer-cloth.js';
-import { burst, charge, dust, ring, trail } from './effect-kit.js';
+import { burst, dust, ring, trail } from './effect-kit.js';
 import { ailment, dizzy, impact, LOOKS, moveStyle, SHAKE, travel } from './move-effects.js';
 import volcano from './arenas/volcano.js';
 import cave from './arenas/cave.js';
@@ -1660,7 +1660,7 @@ class BattleScene {
     const start = actor.offset.clone();
     const end = dir.clone().multiplyScalar(result === 'hit' ? reach : reach + 1.6).addScaledVector(wide, aside);
     const body = V();
-    const stop = trail(this.fx, () => body.copy(actor.pos).add(actor.offset).setY(tall * (0.15 + Math.random() * 0.55)), { color: look.core, end: look.main, size: 0.45, grow: 0.2, life: 0.32, every: 0.007, spread: 0.3, rise: 0, cell: look.cell === 'leaf' || look.cell === 'feather' ? look.cell : 'dot' });
+    const stop = trail(this.fx, () => body.copy(actor.pos).add(actor.offset).setY(tall * (0.15 + Math.random() * 0.55)), { color: look.core, end: look.main, size: look.cell === 'flame' ? 0.6 : 0.16, grow: look.cell === 'flame' ? 1.4 : 0.2, life: 0.34, every: 0.007, spread: 0.3, rise: 0.4, cell: ['leaf', 'feather', 'flame', 'smoke'].includes(look.cell) ? look.cell : 'dot', strength: 0.8 });
     dust(this.fx, home, { count: 10, speed: 2 });
     if (result === 'dodge') this.timeline.wait(0.04).then(() => this.hopAside(other, dir));
     let puff = 0;
@@ -1707,7 +1707,7 @@ class BattleScene {
       if (!actor.visible) return;
       this.trainers[side].wince = WINCE;
       const away = this.layout[side].spot.clone().sub(this.layout[side === 1 ? 2 : 1].spot).normalize();
-      const lean = (actor.mirror ? -1 : 1) * 13 * power;
+      const lean = (actor.mirror ? -1 : 1) * 7 * power;
       let slid = false;
       await this.timeline.tween(0.42 + power * 0.12, k => {
         const back = k < 0.22 ? easeOutCubic(k / 0.22) : 1 - easeInOutCubic((k - 0.22) / 0.78);
@@ -1715,7 +1715,7 @@ class BattleScene {
         actor.offset.x += Math.sin(k * 55) * 0.07 * (1 - k);
         actor.rise = Math.sin(Math.min(k / 0.3, 1) * Math.PI) * 0.22 * power;
         actor.rot = back * lean;
-        actor.bend = -0.42 * power * back + Math.sin(k * 26) * 0.05 * (1 - k);
+        actor.bend = -0.24 * power * back + Math.sin(k * 26) * 0.05 * (1 - k);
         actor.yaw = back * 0.35 * (side === 1 ? 1 : -1);
         actor.squash = 1 - Math.sin(Math.min(k / 0.25, 1) * Math.PI) * 0.16;
         actor.filter = k < 0.16 ? 'brightness(4)' : k < 0.34 ? 'sepia(1)' : 'none';

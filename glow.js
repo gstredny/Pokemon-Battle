@@ -16,7 +16,7 @@ const BLUR = /* glsl */`
 const LAY = /* glsl */`
   uniform sampler2D uNear, uFar; uniform float uStrength; varying vec2 vUv;
   void main() {
-    vec3 c = (texture2D(uNear, vUv).rgb * 0.55 + texture2D(uFar, vUv).rgb * 0.75) * uStrength;
+    vec3 c = (texture2D(uNear, vUv).rgb * 0.32 + texture2D(uFar, vUv).rgb * 0.42) * uStrength;
     gl_FragColor = vec4(1.0 - exp(-c), 1.0);   // rolls off, so a big flash never becomes a flat white block
   }`;
 

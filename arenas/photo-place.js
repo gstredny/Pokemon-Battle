@@ -99,6 +99,7 @@ async function load(base, scene, sun, look) {
   hdr.mapping = THREE.EquirectangularReflectionMapping;
   scene.environment = hdr;
   scene.environmentIntensity = look.environment ?? 1;
+  scene.userData.skyOnFighters = look.skyOnFighters;   // under 1 where a big pale sky would wash the Pokemon out
   // Blender notes where the sun was before cutting it out of the HDR.
   // A place lit by lamps instead (the Stadium) says where its light comes from.
   const sunAt = look.sunFrom || manifest.sky.sun;

@@ -28,6 +28,10 @@ function crowd(root) {
           float wave = pow(max(0.0, sin(atan(seat.x, -seat.z) * 1.5 - uTime * 0.9)), 14.0) * 0.5;
           transformed.y += hop + wave;
         #endif`);
+      // The lights are on the field: the stands sit in the dark, rows further up darker still.
+      shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>', `
+        #include <color_fragment>
+        diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1))), diffuseColor.rgb, 0.5) * vec3(0.2, 0.23, 0.32);`);
     };
     o.material.needsUpdate = true;
   });
@@ -49,6 +53,7 @@ function boards(root) {
     g.fillText(words, i * 512 + 256, 68, 480);
   });
   const map = new THREE.CanvasTexture(c);
+  map.flipY = false;   // the model's pictures are stored top row first
   map.colorSpace = THREE.SRGBColorSpace;
   map.wrapS = THREE.RepeatWrapping;
   map.repeat.set(0.5, 1);
@@ -64,8 +69,11 @@ function bigScreen(root) {
   c.width = 512; c.height = 224;
   const g = c.getContext('2d');
   const map = new THREE.CanvasTexture(c);
+  map.flipY = false;
   map.colorSpace = THREE.SRGBColorSpace;
   const o = root.getObjectByName('big_screen');
+  // Hung lower and closer than it was built, so all of it is in the picture.
+  ['big_screen', 'screen_frame'].map(n => root.getObjectByName(n)).forEach(m => { if (m) { m.scale.multiplyScalar(0.7); m.position.y -= 1.9; } });
   if (o) o.material = new THREE.MeshBasicMaterial({ map, toneMapped: false });
   return (t, fighters = {}, cheer = 0) => {
     const back = g.createLinearGradient(0, 0, 512, 224);

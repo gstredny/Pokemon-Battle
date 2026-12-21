@@ -3,7 +3,7 @@
 // turn along the way), taking screenshots into dev/shots/. Fails naming the
 // step that went wrong, or any error the page logged.
 //
-//   npm install --no-save playwright react@18 react-dom@18 @babel/standalone
+//   npm install --no-save playwright react@18.3.1 react-dom@18.3.1 @babel/standalone@8.1.9
 //   python3 -m http.server 8777 --directory .
 //   node dev/play-check.mjs            # the 3D battle
 //   node dev/play-check.mjs --no3d     # a phone without 3D: must fall back to the 2D battle
@@ -17,9 +17,9 @@ const no3d = process.argv.includes('--no3d');
 const OUT = 'dev/shots';
 mkdirSync(OUT, { recursive: true });
 const CDN = {
-  'https://unpkg.com/react@18/umd/react.production.min.js': 'node_modules/react/umd/react.production.min.js',
-  'https://unpkg.com/react-dom@18/umd/react-dom.production.min.js': 'node_modules/react-dom/umd/react-dom.production.min.js',
-  'https://unpkg.com/@babel/standalone/babel.min.js': 'node_modules/@babel/standalone/babel.min.js',
+  'https://unpkg.com/react@18.3.1/umd/react.production.min.js': 'node_modules/react/umd/react.production.min.js',
+  'https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js': 'node_modules/react-dom/umd/react-dom.production.min.js',
+  'https://unpkg.com/@babel/standalone@8.1.9/babel.min.js': 'node_modules/@babel/standalone/babel.min.js',
 };
 for (const f of Object.values(CDN)) if (!existsSync(f)) { console.error(`missing ${f}: run the npm install line at the top of this file`); process.exit(2); }
 
@@ -78,9 +78,12 @@ try {
   });
   await step('the place picker lists the battlefields and starts the battle', async () => {
     await page.locator('text=Where do you want to battle?').waitFor({ timeout: 5000 });
-    for (const n of ['Jungle', 'Ocean', 'Mountains', 'Volcano', 'Crystal Cave', 'City']) await page.locator(`text=${n}`).first().waitFor({ timeout: 2000 });
+    for (const n of ['Jungle', 'Ocean', 'Mountains', 'Volcano', 'Crystal Cave', 'City', 'Stadium', 'Frozen Peak', 'Desert Canyon', 'Haunted Ruins']) await page.locator(`text=${n}`).first().waitFor({ timeout: 2000 });
     await shot('place-picker');
-    await page.locator('text=Volcano').first().click();
+    // Surprise me! picks a place by itself; then this run's own place (PLACE=snow plays there).
+    await page.locator('text=Surprise me!').click();
+    await page.locator('text=BATTLE!').waitFor({ timeout: 2000 });
+    await page.locator(`text=${process.env.PLACE || 'Volcano'}`).first().click();
     await page.locator('text=BATTLE!').click();
   });
   await step('battle starts' + (no3d ? ' in 2D' : ' in 3D and both Pokemon come out'), async () => {
@@ -120,20 +123,33 @@ try {
     }
     await shot('after-switch');
   });
-  let turns = 0;
-  await step('battle plays to the end', async () => {
+  let turns = 0, chosen = 0;
+  await step('battle plays to the end, each trainer choosing who comes out after a knockout', async () => {
     while (!(await gameOver()) && turns < 80) {
+      // Wait for a move that can be tapped, a trainer being asked who's next, or the end.
+      await page.waitForFunction(() => document.querySelector('button[data-next]') || /WINS!|DRAW!/.test(document.body.innerText) || [...document.querySelectorAll('button')].some(b => !b.disabled && /×\d|Struggle/.test(b.textContent)), null, { timeout: 25000 })
+        .catch(() => { throw new Error(`nothing to tap on turn ${turns + 1}`); });
+      if (await gameOver()) break;
+      const next = page.locator('button[data-next]');
+      if (await next.count()) {
+        if (!chosen) await shot('whos-next');
+        await next.last().click();
+        chosen++;
+        await page.waitForTimeout(300);
+        continue;
+      }
       const btn = moveButtons().and(page.locator(':not([disabled])')).first();
       try { await btn.waitFor({ timeout: 20000 }); } catch { if (await gameOver()) break; throw new Error(`no move button became available on turn ${turns + 1}`); }
       await btn.click().catch(() => {});
       turns++;
-      if (turns === 1) { await page.waitForTimeout(650); await shot('first-attack'); }
+      if (turns === 1) { await page.waitForTimeout(900); await shot('first-attack'); }
       await page.waitForTimeout(300);
     }
     if (!(await gameOver())) throw new Error(`no winner after ${turns} moves`);
+    if (!chosen) throw new Error('nobody was ever asked who comes out next');
     await shot('game-over');
   });
-  console.log(`  ${turns} moves played`);
+  console.log(`  ${turns} moves played, ${chosen} times asked who's next`);
   await step('play again returns to trainer select and frees the 3D scene', async () => {
     await page.locator('text=PLAY AGAIN').click();
     await page.locator('text=Choose Your Trainer!').first().waitFor({ timeout: 5000 });

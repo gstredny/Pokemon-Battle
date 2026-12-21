@@ -14,7 +14,7 @@ const onGround = p => V(p.x, 0.05, p.z);
 
 // core: the hottest colour; main; deep: what it cools to. cell: the speck's picture (particles.js).
 export const LOOKS = {
-  fire: { core: '#fff3b0', main: '#ff8a1f', deep: '#c22a00', cell: 'smoke', smoke: '#2e2420', mark: 'scorch' },
+  fire: { core: '#ffe08a', main: '#ff7a14', deep: '#8a1500', cell: 'flame', smoke: '#2e2420', mark: 'scorch' },
   water: { core: '#e8fbff', main: '#3fa9ff', deep: '#0a4fae', cell: 'drop', mark: 'wet' },
   electric: { core: '#ffffff', main: '#ffe23a', deep: '#ff9d00', cell: 'spark', mark: 'scorch' },
   grass: { core: '#e4ffb0', main: '#5dd84a', deep: '#1e7a2a', cell: 'leaf' },
@@ -71,9 +71,10 @@ const solid = (geo, color, extra = {}) => { const m = new THREE.Mesh(geo, new TH
 // The plain way each type attacks: what comes out of the Pokemon and flies across.
 const STREAMS = {
   fire(fx, a, b, p) {
-    stream(fx, a, b, { duration: 0.6, travel: 0.36, rate: 150, spread: 0.5 * p, color: '#ffd25a', end: '#d02a00', size: 0.3 * p, grow: 4.2, cell: 'smoke', spin: 3 });
-    stream(fx, a, b, { duration: 0.6, travel: 0.33, rate: 60, spread: 0.2, color: '#fff3b0', end: '#ff8a1f', size: 0.3 * p, grow: 2 });
-    stream(fx, a, b, { duration: 0.7, travel: 0.5, rate: 26, spread: 0.7, color: '#4a3a34', end: '#1a1412', size: 0.5, grow: 3, cell: 'smoke', pool: 'mix', strength: 0.4 });
+    stream(fx, a, b, { duration: 0.6, travel: 0.42, rate: 34, spread: 0.7, color: '#3a2c26', end: '#141010', size: 0.5, grow: 3.4, cell: 'smoke', pool: 'mix', strength: 0.55, spin: 1.5 });
+    stream(fx, a, b, { duration: 0.6, travel: 0.36, rate: 110, spread: 0.55 * p, color: '#ff8a1c', end: '#c02a00', size: 0.42 * p, grow: 4.6, cell: 'flame', spin: 2.5 });
+    stream(fx, a, b, { duration: 0.6, travel: 0.32, rate: 70, spread: 0.25, color: '#fff6d0', end: '#ffa024', size: 0.3 * p, grow: 3.2, cell: 'flame', spin: 3 });
+    stream(fx, a, b, { duration: 0.6, travel: 0.4, rate: 40, spread: 0.9, color: '#ffd070', end: '#ff5a00', size: 0.07, grow: 0.4, cell: 'dot' });
     return fx.timeline.wait(0.36);
   },
   water(fx, a, b, p) {
@@ -166,7 +167,7 @@ async function orb(fx, type, a, b, p) {
   const l = lookOf(type);
   const ball = new THREE.Group();
   ball.add(new THREE.Mesh(new THREE.SphereGeometry(0.26 * p, 18, 14), new THREE.MeshBasicMaterial({ color: type === 'ghost' || type === 'dark' ? '#1a0a30' : l.main })), glowSprite(l.main, 1.5 * p), glowSprite(l.core, 0.65 * p));
-  const stop = trail(fx, () => ball.position, { color: l.main, end: l.deep, size: 0.55 * p, grow: 0.2, life: 0.45, every: 0.008, rise: 0.3, cell: l.cell === 'smoke' ? 'smoke' : 'dot', spread: 0.16 });
+  const stop = trail(fx, () => ball.position, { color: l.main, end: l.deep, size: 0.55 * p, grow: 0.2, life: 0.45, every: 0.008, rise: 0.3, cell: l.cell === 'smoke' || l.cell === 'flame' ? l.cell : 'dot', spread: 0.16 });
   await fly(fx, ball, a, b, { duration: 0.46, arc: 0.35, ease: t => t * t * 0.6 + t * 0.4, each: k => { ball.position.x += Math.sin(k * 16) * 0.1; ball.children[1].material.rotation += 0.2; ball.scale.setScalar(1 + Math.sin(k * 40) * 0.08); } });
   stop();
   discard(ball);
@@ -211,8 +212,8 @@ const TRAVEL = {
     charge(fx, a, l.main, { time: 0.25 });
     for (let i = 0; i < 12; i++) fx.particles.add.emit(V(b.x + rand(-1.4, 1.4), rand(4.6, 6), b.z + rand(-1, 1)), V(rand(-0.4, 0.4), 0, 0), { color: l.main, end: l.deep, size: 0.9, grow: 1.6, life: 0.5, cell: 'smoke', strength: 0.5 });
     await fx.timeline.wait(0.28);
-    lightning(fx, top, b, { duration: 0.4, width: 0.2 * p, jag: 0.9, color: l.main, forks: 3 });
-    fx.timeline.wait(0.09).then(() => lightning(fx, V(b.x - 1, 9, b.z), b, { duration: 0.3, width: 0.1 * p, jag: 0.9, color: l.deep }));
+    lightning(fx, top, b, { duration: 0.4, width: 0.17 * p, jag: 1.3, color: l.main, forks: 3 });
+    fx.timeline.wait(0.09).then(() => lightning(fx, V(b.x - 1, 9, b.z), b, { duration: 0.3, width: 0.09 * p, jag: 1.4, color: l.deep }));
     await fx.timeline.wait(0.04);
   },
   // A wall of water (or sludge, heat, sound) rolls over the target.
@@ -278,7 +279,7 @@ const TRAVEL = {
     await charge(fx, a, '#ffd080', { time: 0.5, radius: 2.2, count: 60 });
     fx.flash(a, '#fff0c0', 7, 0.8);
     fx.shake(2.2);
-    burst(fx, a, { color: '#fff3c0', end: '#e03a00', count: 90, speed: 9, life: 0.9, size: 0.7, grow: 2.6, cell: 'smoke', spin: 2 });
+    burst(fx, a, { color: '#ffc050', end: '#8a1500', count: 80, speed: 9, life: 0.95, size: 0.8, grow: 2.8, cell: 'flame', spin: 2 });
     burst(fx, a, { color: '#3a2e28', end: '#1a1614', count: 40, speed: 5, life: 1.5, size: 0.9, grow: 3, cell: 'smoke', pool: 'mix', strength: 0.75, gravity: -0.6 });
     ring(fx, onGround(a), { color: '#ffe0a0', to: 9, duration: 0.7, width: 0.12 });
     rubble(fx, a, { count: 22, speed: 6.5, size: 0.2 });
@@ -307,7 +308,10 @@ export function impact(fx, type, at, { power = 1, style = 'stream', big = false 
   if (l.rubble) rubble(fx, low, { color: l.rubble, count: n(9), speed: 3.6 * power, size: type === 'ice' ? 0.1 : 0.14, shiny: type === 'ice' });
   if (l.smoke) burst(fx, at, { color: l.smoke, count: n(10), speed: 1.8, life: 1.1, size: 0.6, grow: 2.6, gravity: -0.8, cell: 'smoke', pool: 'mix', strength: 0.55, spin: 1 });
 
-  if (type === 'fire') burst(fx, at, { color: '#ffd25a', end: '#d02a00', count: n(26), speed: 2.4, up: 0.9, life: 0.8, size: 0.45, grow: 1.9, gravity: -3, cell: 'smoke', spin: 3 });
+  if (type === 'fire') {
+    burst(fx, at, { color: '#ff9a28', end: '#8a1500', count: n(24), speed: 2.2, up: 0.9, life: 0.9, size: 0.6, grow: 2.2, gravity: -3, cell: 'flame', spin: 2, strength: 0.8 });
+    burst(fx, at, { color: '#ffd070', end: '#ff4a00', count: n(26), speed: 5, up: 0.8, life: 1.1, size: 0.07, grow: 0.5, gravity: 3, drag: 1.2 });
+  }
   if (type === 'water') { burst(fx, at, { color: '#f0fbff', end: '#4fb0f0', count: n(46), speed: 5.5, up: 0.85, life: 0.8, size: 0.2, grow: 0.8, gravity: 11, drag: 0.4, cell: 'drop', pool: 'mix' }); ring(fx, low, { color: '#8fd4ff', to: 3 * power, duration: 0.6 }); }
   if (type === 'electric') for (let i = 0; i < 3; i++) lightning(fx, at, V(at.x + rand(-1.6, 1.6), rand(0, 2.8), at.z + rand(-1, 1)), { duration: 0.32, width: 0.05, jag: 0.4, forks: 1 });
   if (type === 'grass') burst(fx, at, { color: '#7ae05a', end: '#2a7a2a', count: n(22), speed: 3.4, life: 1.2, size: 0.34, grow: 0.9, gravity: 2, drag: 2, cell: 'leaf', spin: 10, pool: 'mix' });
@@ -334,7 +338,7 @@ export function dizzy(fx, at, duration = 1.2) {
 // few times a second with its middle point, its height and the seconds gone by.
 export function ailment(fx, status, at, tall) {
   const near = (w = 0.5) => V(at.x + rand(-w, w) * tall * 0.5, at.y + rand(-0.4, 0.4) * tall, at.z + 0.15);
-  if (status === 'burn') { fx.particles.add.emit(near(), V(0, 1.3, 0), { color: '#ffc24a', end: '#c22a00', size: 0.3, grow: 1.2, life: 0.6, cell: 'smoke', spin: 3 }); if (Math.random() < 0.3) fx.particles.mix.emit(near(), V(0, 1.2, 0), { color: '#3a302c', size: 0.3, grow: 2.4, life: 1, cell: 'smoke', strength: 0.35 }); }
+  if (status === 'burn') { fx.particles.add.emit(near(), V(0, 1.3, 0), { color: '#ffb03a', end: '#a01c00', size: 0.34, grow: 1.3, life: 0.6, cell: 'flame', spin: 3 }); if (Math.random() < 0.3) fx.particles.mix.emit(near(), V(0, 1.2, 0), { color: '#3a302c', size: 0.3, grow: 2.4, life: 1, cell: 'smoke', strength: 0.35 }); }
   if (status === 'poison') fx.particles.mix.emit(near(), V(rand(-0.2, 0.2), 0.8, 0), { color: '#d070ff', end: '#7a20a8', size: rand(0.12, 0.26), grow: 1.3, life: 0.9, cell: 'drop' });
   if (status === 'paralysis' && Math.random() < 0.35) { const p = near(0.6); lightning(fx, p, V(p.x + rand(-0.6, 0.6), p.y + rand(-0.5, 0.5), p.z), { duration: 0.14, width: 0.03, jag: 0.25, forks: 0 }); }
   if (status === 'frozen' && Math.random() < 0.6) fx.particles.add.emit(near(0.6), V(0, -0.25, 0), { color: '#e8fbff', end: '#8fd8ff', size: 0.2, grow: 0.4, life: 1, cell: 'flake', spin: 1 });
