@@ -65,7 +65,10 @@ async function open({ width, height, insets, no3d, only, sharp }, keep) {
   const seen = async where => { if (only === 'before') await uncovered(page, where); };
   await page.locator('img[alt="Giovanni"]').click(); await seen('trainer 1'); await page.locator('img[alt="Giovanni"]').click(); await page.locator("text=I'm Giovanni!").click();
   await page.locator('img[alt="Georgie"]').click(); await seen('trainer 2'); await page.locator('img[alt="Georgie"]').click(); await page.locator("text=Let's GO!").click();
-  for (const n of TEAMS) { await page.locator(`img[alt="${n}"]`).last().click(); await page.locator(`button:has-text("Pick ${n}!")`).click(); }
+  for (const [i, n] of TEAMS.entries()) {
+    if (i === 4 || i === 5) await seen(`pick ${i + 1}`);   // the box of whoever picks is lit and a little larger
+    await page.locator(`img[alt="${n}"]`).last().click(); await page.locator(`button:has-text("Pick ${n}!")`).click();
+  }
   await seen('picking');
   await page.evaluate(() => { for (const e of document.querySelectorAll('#root *')) if (e.scrollHeight > e.clientHeight) e.scrollTop = 90; });
   await seen('picking, scrolled');
@@ -81,7 +84,7 @@ async function open({ width, height, insets, no3d, only, sharp }, keep) {
   await page.locator('text=Battle Start!').waitFor();
   return page;
 }
-// The corner buttons cover no picture, button or words, and pressing long or
+// The corner buttons cover no picture, button, box or words, and pressing long or
 // tapping twice on any words or picture selects nothing.
 async function uncovered(page, where) {
   await page.waitForTimeout(350);   // things grow a little as they are chosen
@@ -90,14 +93,14 @@ async function uncovered(page, where) {
     const corners = [...document.querySelectorAll('.corner-button')].map(b => b.getBoundingClientRect()), covered = [], spots = [];
     for (const e of document.querySelectorAll('#root *')) {
       const words = [...e.childNodes].filter(n => n.nodeType === 3 && n.textContent.trim()).map(n => n.textContent.trim()).join(' ');
-      if (e.closest('.corner-button, style') || !(words || e.matches('img, button'))) continue;
+      if (e.closest('.corner-button, style') || !(words || e.matches('img, button') || parseFloat(getComputedStyle(e).borderTopWidth))) continue;
       const ink = document.createRange(); ink.selectNodeContents(e);
       const r = (words ? ink : e).getBoundingClientRect();   // the words themselves, not the empty line they sit on
       // What has scrolled out of its list is not on the screen.
       let { left, top, right, bottom } = r;
       for (let p = e.parentElement; p; p = p.parentElement) if (getComputedStyle(p).overflowY !== 'visible') { const c = p.getBoundingClientRect(); left = Math.max(left, c.left); top = Math.max(top, c.top); right = Math.min(right, c.right); bottom = Math.min(bottom, c.bottom); }
       if (right - left < 4 || bottom - top < 4) continue;
-      if (corners.some(c => Math.min(c.right, right) - Math.max(c.left, left) > 1 && Math.min(c.bottom, bottom) - Math.max(c.top, top) > 1)) covered.push(words || e.alt || e.innerText);
+      if (corners.some(c => Math.min(c.right, right) - Math.max(c.left, left) > 1 && Math.min(c.bottom, bottom) - Math.max(c.top, top) > 1)) covered.push(words || e.alt || e.innerText.trim() || `the box round ${[...e.querySelectorAll('img')].map(i => i.alt).join(', ')}`);
       if (words && !e.closest('button') && spots.length < 4) spots.push([(left + right) / 2, (top + bottom) / 2]);
     }
     return { covered, spots };
