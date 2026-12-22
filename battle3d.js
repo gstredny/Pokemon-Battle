@@ -1136,6 +1136,7 @@ class PokemonActor {
     this.top = fy - ph;
   }
   dispose() {
+    this.pokemon = null;   // one still loading is thrown away when it arrives
     this.shadow.parent?.remove(this.shadow);
     this.card?.dispose();
   }
@@ -1368,6 +1369,15 @@ class BattleScene {
     // A slow phone or a paused tab skips ahead instead of playing in slow motion.
     const real = Math.min((now - this.lastTime) / 1000, 0.1);
     this.lastTime = now;
+    // A phone may take the graphics chip away while the game is in the background.
+    // It is usually back at once; if not, frame() hands the battle over to 2D.
+    if (this.renderer.getContext().isContextLost()) {
+      this.lost = (this.lost || 0) + real;
+      if (this.lost > 3) throw new Error('the phone took the 3D graphics away');
+    } else if (this.lost) {
+      this.lost = 0;
+      [1, 2].forEach(side => this.actors[side].card?.revive());
+    }
     this.keepUp(real);
     this.stop = Math.max(0, this.stop - real);
     const dt = real * (this.stop > 0 ? 0.04 : this.pace);

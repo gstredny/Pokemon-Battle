@@ -31,6 +31,7 @@ node dev/play-check.mjs          # trainers, teams, arena picker, a whole 3D bat
 node dev/play-check.mjs --no3d   # the same on a phone without 3D: must fall back to 2D
 PLACE='Frozen Peak' node dev/play-check.mjs   # in another place
 node dev/battle-edge-check.cjs   # the battle screen's own code, without a browser
+node dev/trouble-check.mjs       # a dropped picture, a slow place, lost 3D graphics, offline saving cut short
 ```
 
 It fails naming the step that broke or any error the page logged, and leaves

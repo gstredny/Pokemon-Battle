@@ -29,8 +29,8 @@ const context = await browser.newContext({ viewport: { width: 844, height: 390 }
 const page = await context.newPage();
 const errors = [];
 page.on('pageerror', e => errors.push('pageerror: ' + e.message));
-// With --no3d the engine download is blocked on purpose; its one "failed to load" is expected.
-let expectedFailures = no3d ? 1 : 0;
+// With --no3d the engine download is blocked on purpose; the game asks for it twice (at PLAY and at BATTLE!).
+let expectedFailures = no3d ? 2 : 0;
 page.on('console', m => {
   if (m.type() !== 'error' || m.text().includes('favicon')) return;
   if (expectedFailures && m.text().includes('net::ERR_FAILED')) { expectedFailures--; return; }

@@ -32,6 +32,21 @@ test('offline cache saves boot libraries before optional assets', async () => {
   assert.deepEqual(added.slice(3).map(request => request.url), ['index.html', 'battle3d.js']);
 });
 
+test('each time the game opens, saving goes on from where it stopped, one run at a time', async () => {
+  const saved = new Set(['index.html']);
+  const { handlers, context, added } = worker(async () => ({ json: async () => ['index.html', 'battle3d.js'] }));
+  context.caches.open = async () => ({ match: async url => saved.has(url) || undefined, add: async request => { added.push(request); saved.add(request.url); } });
+  const open = data => { const kept = []; handlers.message({ data, waitUntil: p => kept.push(p) }); return kept; };
+  const kept = [...open('save'), ...open('save')];
+  assert.equal(kept.length, 2);   // the worker is kept awake until the saving is done
+  await Promise.all(kept);
+  assert.equal(added.length, 4);   // three libraries and battle3d.js, each once
+  assert.ok(!added.some(request => request.url === 'index.html'));
+  await Promise.all(open('save'));
+  assert.equal(added.length, 4);   // nothing left to save
+  assert.equal(open('something else').length, 0);
+});
+
 test('offline fallback serves the app for navigation, never for a missing script', async () => {
   const { handlers, page } = worker(async () => { throw Error('offline'); });
   const respond = request => {

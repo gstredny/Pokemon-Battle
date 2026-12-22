@@ -70,6 +70,8 @@
           window.location.reload();
         });
         navigator.serviceWorker.register('sw.js').catch(function () {});
+        // Carry on saving the game for offline play, if that was cut short.
+        navigator.serviceWorker.ready.then(function (reg) { reg.active.postMessage('save'); });
       });
     }
   </script>
@@ -81,6 +83,7 @@
     window.loadBattle3D = function () {
       if (!window.battle3dLoad) window.battle3dLoad = import('./battle3d.js').then(function () { return true; }, function (err) {
         console.warn('3D battlefield unavailable:', err);
+        window.battle3dLoad = null;   // try again at the next battle
         return false;
       });
       return window.battle3dLoad;
@@ -1392,7 +1395,7 @@ const AttackButton = ({ attack, left, foe, place, onClick, disabled: locked, slo
   const typeData = TYPE_DATA[attack.type] || TYPE_DATA.normal;
   const moveIcon = MOVE_ICONS[attack.name] || typeData.icon;
   const disabled = locked || left <= 0;
-  const effect = attack.power ? BattleRules.effectiveness(attack.type, foe) : 1;
+  const effect = attack.power ? BattleRules.effectOn(attack, foe) : 1;
   const hint = effect === 0 ? '🚫 No effect' : effect > 1 ? '💥 Super!' : effect < 1 ? '🔻 Weak' : '';
   const lift = attack.power && BattleRules.placeLift(attack.type, place) > 1 ? ' 💪' : '';
 
@@ -1489,19 +1492,28 @@ const safeLeft = () => {
 };
 const Battle3DStage = ({ arena, trainers, onReady, onError }) => {
   const ref = useRef(null);
+  const [ready, setReady] = useState(false);
   useEffect(() => {
-    let scene = null;
+    let scene = null, tooLong;
     try {
       scene = window.Battle3D.create({ container: ref.current, arena, trainers, insetLeft: () => safeLeft() + MOVES_PANEL_WIDTH + 12 });
       scene.onError = onError;
       onReady(scene);
+      // A place takes a while to download the first time: its picture stands in.
+      tooLong = setTimeout(() => onError(new Error('the battlefield took too long')), 60000);
+      scene.ready.then(() => { clearTimeout(tooLong); setReady(true); }, () => clearTimeout(tooLong));
     } catch (err) {
       console.error(err);
       onError(err);
     }
-    return () => { if (scene) scene.dispose(); };
+    return () => { clearTimeout(tooLong); if (scene) scene.dispose(); };
   }, []);
-  return <div ref={ref} style={{ position: 'absolute', inset: 0, overflow: 'hidden' }} />;
+  return (
+    <div style={{ position: 'absolute', inset: 0, overflow: 'hidden', background: `url(arenas/thumbs/${arena}.jpg) center / cover` }}>
+      <div ref={ref} style={{ position: 'absolute', inset: 0 }} />
+      {!ready && <div style={{ position: 'absolute', left: '50%', top: '45%', transform: 'translate(-50%, -50%)', padding: '8px 16px', borderRadius: '12px', background: 'rgba(0,0,0,0.65)', color: 'white', fontSize: '16px', fontWeight: 'bold', whiteSpace: 'nowrap' }}>Getting the battlefield ready...</div>}
+    </div>
+  );
 };
 
 // A trainer's box floating over the 3D battlefield: their team (tap to
@@ -1601,8 +1613,9 @@ function PokemonBattle() {
   // While a Pokemon is still coming out of its ball, moves wait (busy3D).
   const track3D = promise => {
     setBusy3D(n => n + 1);
-    const safety = new Promise(resolve => setTimeout(resolve, 6000));
-    Promise.race([promise, safety]).finally(() => setBusy3D(n => Math.max(0, n - 1)));
+    // Never for ever, but the count starts only once the battlefield is there.
+    const safety = scene3d.ready.then(() => new Promise(resolve => setTimeout(resolve, 6000)));
+    Promise.race([promise, safety]).catch(() => {}).then(() => setBusy3D(n => Math.max(0, n - 1)));
   };
   const sentOut = useRef({ 1: null, 2: null });
   useEffect(() => { sentOut.current = { 1: null, 2: null }; setBusy3D(0); }, [scene3d]);

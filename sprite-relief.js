@@ -222,10 +222,13 @@ export class Relief {
       uColour: { value: this.big.textures[0] }, uMarks: { value: this.big.textures[1] }, uEye: { value: this.big.textures[2] }, uForm: { value: this.form.texture }, uDeep: { value: this.deep[0].texture }, uHide: { value: this.skin.texture },
       uSize: { value: size }, uFoot: { value: new THREE.Vector2(0, 1) }, uSun: { value: this.sun }, uGrain: { value: hide.grain }, uWet: { value: hide.wet }, uFuzz: { value: hide.fuzz }, uFray: { value: hide.fray }, uBulge: { value: long * 0.11 },
     });
-    const once = pass(HIDE, { uSize: { value: size }, uCell: { value: hide.cell } });
-    this.draw(once, this.skin);
-    once.dispose();
-    renderer.setRenderTarget(null);
+    this.cover = () => {
+      const once = pass(HIDE, { uSize: { value: size }, uCell: { value: hide.cell } });
+      this.draw(once, this.skin);
+      once.dispose();
+      renderer.setRenderTarget(null);
+    };
+    this.cover();
   }
 
   get colour() { return this.out.textures[0]; }

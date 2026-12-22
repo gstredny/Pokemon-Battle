@@ -92,13 +92,16 @@ function solidMaterial(uniforms) {
   m.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = 'uniform sampler2D uSurface;\nuniform float uBend, uDepth, uBreath;\n' + shader.vertexShader.replace('#include <begin_vertex>', MOVES);
-    shader.fragmentShader = 'uniform sampler2D uSurface, uMatter;\nuniform float uFlip, uSky;\nvec4 surface, matter;\nvec3 fuzz;\n' + shader.fragmentShader
+    shader.fragmentShader = 'uniform sampler2D uSurface, uMatter;\nuniform float uFlip, uSky, uFrost;\nvec4 surface, matter;\nvec3 fuzz;\n' + shader.fragmentShader
       .replace('#include <map_fragment>', `
         vec4 skin = texture2D(map, vMapUv);
         surface = texture2D(uSurface, vMapUv); matter = texture2D(uMatter, vMapUv);
         diffuseColor.rgb *= sRGBTransferEOTF(vec4(skin.rgb, 1.0)).rgb;
+        // Frozen: its own colours show faintly through a coat of blue ice.
+        float ice = uFrost * (1.0 - matter.b);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.20, 0.52, 0.90) * (0.05 + pow(dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)), 0.7)), ice * 0.72);
         diffuseColor.a *= skin.a;`)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roughness * matter.r;')
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roughness * mix(matter.r, 0.12, uFrost * 0.7);')
       .replace('#include <normal_fragment_maps>', `
         vec2 tilt = surface.rg * 2.0 - 1.0;
         vec3 across = normalize(vec3(normal.z, 0.0, -normal.x));
@@ -120,7 +123,12 @@ export class SpriteCard {
   static inBetweens = true;                  // battle3d.js turns this off on a slow phone
   // `renderer` rebuilds a GIF as a solid body; without one it stays a flat picture.
   static async load(url, renderer) {
-    if (!files.has(url)) files.set(url, frames(url));
+    if (!files.has(url)) {
+      // A phone can drop one request: ask once more, and never remember a failure.
+      const got = frames(url).catch(() => new Promise(r => setTimeout(r, 700)).then(() => frames(url)));
+      files.set(url, got);
+      got.catch(() => files.delete(url));
+    }
     return new SpriteCard(await files.get(url), /\.gif$/i.test(url) ? renderer : null, hideOf(url));
   }
 
@@ -135,7 +143,7 @@ export class SpriteCard {
     this.texture = new THREE.CanvasTexture(this.canvas);
     this.texture.generateMipmaps = false;
     this.texture.minFilter = THREE.LinearFilter;
-    this.moves = { uSize: { value: new THREE.Vector2(gif.width, gif.height) }, uFlip: { value: 1 }, uBend: { value: 0 }, uBreath: { value: 0 }, uDepth: { value: 0 }, uSurface: { value: null }, uMatter: { value: null }, uSky: { value: 1 } };
+    this.moves = { uSize: { value: new THREE.Vector2(gif.width, gif.height) }, uFlip: { value: 1 }, uBend: { value: 0 }, uBreath: { value: 0 }, uDepth: { value: 0 }, uSurface: { value: null }, uMatter: { value: null }, uSky: { value: 1 }, uFrost: { value: 0 } };
     if (renderer) {
       this.relief = new Relief(renderer, gif.apart, gif.width, gif.height, hide);
       this.moves.uMatter.value = this.relief.matter;
@@ -182,6 +190,9 @@ export class SpriteCard {
     this.fresh = false;
   }
 
+  // The phone took the graphics chip away and gave it back empty.
+  revive() { this.relief?.cover(); this.fresh = true; }
+
   // How far down the picture its feet are now, 0-1; null for flyers and pictures that do not move.
   foot() { return this.relief && !this.gif.apart.flies ? this.gif.apart(Math.max(0, this.shown)).foot / this.gif.height : null; }
 
@@ -191,13 +202,14 @@ export class SpriteCard {
     const s = actor.scale;
     this.root.visible = actor.visible && s > 0.001;
     if (!this.root.visible) return;
-    this.clock += dt * 1000;
+    const frozen = actor.status === 'frozen';
+    if (!frozen) this.clock += dt * 1000;
     const still = this.ends.length === 1;
     const at = this.clock % this.ends.at(-1), k = this.ends.findIndex(end => at < end);
     if (k !== this.shown) this.paint(k);
     if (this.relief) this.redraw(k, at, actor, camera);
     // A picture that does not move by itself breathes and shifts its weight, unless frozen solid.
-    const awake = actor.status !== 'frozen' ? 1 : 0, alive = still ? awake : 0;
+    const awake = frozen ? 0 : 1, alive = still ? awake : 0;
     const breath = 1 + alive * Math.sin(this.clock * 0.0031) * 0.018, sway = alive * Math.sin(this.clock * 0.0013) * 1.6;
     this.moves.uBreath.value = awake * (0.5 + 0.5 * Math.sin(this.clock * 0.0027)) * 0.05;
     this.moves.uBend.value = (actor.mirror ? -1 : 1) * actor.bend + alive * Math.sin(this.clock * 0.0017) * 0.02;
@@ -210,8 +222,9 @@ export class SpriteCard {
     this.moves.uSky.value = actor.scene.userData.skyOnFighters ?? 1;
     const bright = Number((/brightness\(([\d.]+)\)/.exec(actor.filter) || [])[1] || 1);
     this.material.emissiveIntensity = this.glow + (bright - 1) * 0.5;
-    this.material.color.set(/sepia\(1\)/.test(actor.filter) ? '#ff7070' : /sepia/.test(actor.filter) ? '#ffc4b8' : TINTS[actor.status] || '#ffffff');
-    this.material.emissive.set(actor.status === 'frozen' ? '#bfe9ff' : '#ffffff');
+    this.material.color.set(/sepia\(1\)/.test(actor.filter) ? '#ff7070' : /sepia/.test(actor.filter) ? '#ffc4b8' : (!frozen || !this.relief) && TINTS[actor.status] || '#ffffff');
+    this.moves.uFrost.value = frozen ? 1 : 0;
+    this.material.emissive.set(frozen ? '#bfe9ff' : '#ffffff');
     this.material.transparent = actor.opacity < 0.999;
     this.material.opacity = actor.opacity;
     this.material.alphaTest = 0.5 * Math.max(actor.opacity, 0.02);   // fade smoothly instead of vanishing at half

@@ -47,6 +47,9 @@
   const typesOf = p => [p.type, p.type2].filter(Boolean);
   const effectiveness = (moveType, pokemon) =>
     Math.min(MOST_EFFECTIVE, typesOf(pokemon).reduce((k, type) => k * (TYPE_CHART[moveType]?.[type] ?? 1), 1));
+  // How well a move works on a Pokemon. Struggle works on anyone: were Ghosts safe
+  // from it, two of them out of moves would fight for ever.
+  const effectOn = (move, pokemon) => (move.struggle ? 1 : effectiveness(move.type, pokemon));
   const placeLift = (moveType, place) => (PLACE_TYPES[place]?.includes(moveType) ? PLACE_LIFT : 1);
   const boosted = (stat, steps) => stat * (1 + steps * 0.4);
 
@@ -85,7 +88,7 @@
   const goesFirst = (one, two, random = Math.random) => (one.spd === two.spd ? (random() < 0.5 ? 1 : 2) : one.spd > two.spd ? 1 : 2);
 
   function damageOf(me, foe, move, { place, crit = false, roll = 1 } = {}) {
-    const kind = effectiveness(move.type, foe.pokemon);
+    const kind = effectOn(move, foe.pokemon);
     if (kind === 0) return 0;
     const guard = crit ? Math.min(0, foe.boosts.def) : foe.boosts.def;   // a critical hit goes straight through a raised guard
     const base = 20 * move.power * boosted(me.pokemon.atk, me.boosts.atk) / boosted(foe.pokemon.def, guard) / 50 + 2;
@@ -156,7 +159,7 @@
     }
 
     out.kind = move.power ? 'attack' : 'status';
-    out.effect = effectiveness(move.type, foe.pokemon);
+    out.effect = effectOn(move, foe.pokemon);
     if (!chance(move.accuracy)) { out.result = 'miss'; return done(); }
     if (!move.priority && chance(dodgeChance(foe, me))) { out.result = 'dodge'; return done(); }
     if (out.effect === 0) { out.result = 'none'; if (move.selfDestruct) me.hp = 0; return done(); }
@@ -179,7 +182,7 @@
     return done();
   }
 
-  const BattleRules = { TYPE_CHART, PLACE_TYPES, STRUGGLE, MAX_BOOST, typesOf, effectiveness, placeLift, usesFor, newFighter, rested, movesOf, speedOf, dodgeChance, goesFirst, damageOf, takeTurn };
+  const BattleRules = { TYPE_CHART, PLACE_TYPES, STRUGGLE, MAX_BOOST, typesOf, effectiveness, effectOn, placeLift, usesFor, newFighter, rested, movesOf, speedOf, dodgeChance, goesFirst, damageOf, takeTurn };
   if (typeof module !== 'undefined' && module.exports) module.exports = BattleRules;
   else window.BattleRules = BattleRules;
 })();

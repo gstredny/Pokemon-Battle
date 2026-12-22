@@ -81,6 +81,19 @@ test('moves run out: bigger ones sooner, and Struggle is always there at the end
   assert.ok(s.damage > 0 && s.recoil > 0);
 });
 
+test('Struggle hurts anyone, so two Ghosts out of moves still finish their battle', () => {
+  const spent = f => ({ ...f, uses: f.uses.map(() => 0) });
+  let me = spent(fighter('Gengar')), foe = spent(fighter('Gengar')), turns = 0;
+  while (me.hp > 0 && foe.hp > 0) {
+    assert.ok(turns++ < 200, 'they fight for ever');
+    const t = R.takeTurn({ attacker: me, defender: foe, slot: R.movesOf(me)[0].slot, random: () => 0.5 });
+    assert.equal(t.result, 'hit');
+    [me, foe] = [t.foe, t.me];
+  }
+  assert.equal(R.effectOn(R.STRUGGLE, named('Gengar')), 1);
+  assert.equal(R.effectOn({ name: 'Tackle', type: 'normal', power: 40 }, named('Gengar')), 0);   // only Struggle
+});
+
 test('both of a Pokemon\'s types count', () => {
   assert.equal(R.effectiveness('electric', named('Gyarados')), 3);   // water and flying: weak twice, held to 3
   assert.equal(R.effectiveness('ground', named('Charizard')), 0);    // it flies

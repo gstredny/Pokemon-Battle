@@ -19,8 +19,20 @@ self.addEventListener('activate', event => {
     await Promise.all(keys.filter(k => k !== CACHE_VERSION).map(k => caches.delete(k)));
     await self.clients.claim();
   })());
-  saveWholeGame();
+  keepSaving();
 });
+
+// A phone may stop this worker long before the whole game is saved, so the page
+// asks again each time it opens, and saving goes on from where it stopped.
+self.addEventListener('message', event => {
+  if (event.data === 'save') event.waitUntil(keepSaving());
+});
+
+let saving = null;
+function keepSaving() {
+  saving ??= saveWholeGame().finally(() => { saving = null; });
+  return saving;
+}
 
 async function saveWholeGame() {
   const cache = await caches.open(CACHE_VERSION);
