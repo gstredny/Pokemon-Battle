@@ -61,12 +61,16 @@ built from the pieces in `effect-kit.js`, which draws its own textures. A hit
 bursts in the type's colours and shakes the camera (harder for rock, ground and
 fighting); a dodge makes the target hop aside; a miss sails wide; a faint gets
 dust and dizzy stars. Real Pokemon are the game's own sprites, made
-solid: every GIF frame plays (`gif-frames.js`), and `sprite-relief.js` redraws each
-one on the graphics chip as a smooth, rounded body with a surface of its own (fur,
-scales, rock, feathers, slick or skin: `HIDES` says which Pokemon gets which). Eyes
-and mouths are found first and kept black. Kids' drawings are left as drawn. All
-are lit, cast a real shadow, land with a squash, bounce while waiting and
-flash when hit, and effects pass in front of and behind them. Trainers play
+solid: every GIF frame plays (`gif-frames.js`). `sprite-parts.js` first takes it
+apart: outlines, true colours, painted shade, flames, and the eyes (`FACES` says
+where they are in the first frame; later frames are searched for them). Then
+`sprite-relief.js` redraws it on the graphics chip as a smooth, rounded body with
+a surface of its own (fur, scales, rock, feathers, slick or skin: `COVERED_IN`
+says which Pokemon gets which). Kids' drawings are left as drawn. All are lit,
+cast a real shadow, land with a squash and flash when hit; real Pokemon keep
+their feet on the ground, and kids' monsters bounce while waiting. On a slow
+phone `keepUp` in `battle3d.js` first drops the frames drawn in between,
+then sharpness, then the glow. Effects pass in front of and behind them. Trainers play
 their Blender clips: Throw, Cheer (the winner) and Slump (the loser), from
 `dev/blender/rig.py`. The arena harness takes `&p1=monsters/smore.png` to show a
 kid monster's model, flames and all.

@@ -1109,8 +1109,11 @@ class PokemonActor {
     }
     this.clock += dt;
     if (this.card) {
-      // A sprite bounces gently on the spot while it waits.
-      const bob = this.status === 'frozen' ? 0 : Math.abs(Math.sin(this.clock * (this.status === 'sleep' ? 0.9 : 2.6))) * 0.07 * s;
+      // The feet stay on the ground, whatever the animation does; the kids'
+      // pictures do not move by themselves, so they bounce gently instead.
+      const foot = this.card.foot();
+      if (foot !== null) this.drop += ((1 - foot) * this.worldH - this.drop) * Math.min(1, dt * 14);
+      const bob = this.status === 'frozen' ? 0 : Math.abs(Math.sin(this.clock * (this.status === 'sleep' ? 0.9 : 2.6))) * (foot === null ? 0.07 : 0.012) * s;
       this.rise += bob;
       this.card.follow(this, camera, this.worldH, this.drop, dt);
       this.rise -= bob;
@@ -1128,7 +1131,7 @@ class PokemonActor {
     const sw = this.footprint * 0.55 * s;
     this.shadow.scale.set(sw, sw * 0.6, 1);
     // The sun casts the real shadow now; this soft one just grounds the feet.
-    this.shadow.material.opacity = clamp(1 - this.rise * 0.6, 0, 1) * this.opacity * 0.6;
+    this.shadow.material.opacity = clamp(1 - this.rise * 0.6, 0, 1) * this.opacity * 0.85;
     this.center = { x: fx, y: fy - ph / 2 };
     this.top = fy - ph;
   }
@@ -1446,7 +1449,8 @@ class BattleScene {
   }
 
   // On a phone that cannot keep up, draw a little coarser, step by step,
-  // rather than let the battle stutter: first sharpness, then the halos.
+  // rather than let the battle stutter: first the Pokemon's
+  // in-between frames, then sharpness, then the halos.
   keepUp(real) {
     if (this.introK < 1 || document.hidden) return;
     this.pacer = (this.pacer || []).concat(real);
@@ -1454,6 +1458,7 @@ class BattleScene {
     const usual = this.pacer.sort((a, b) => a - b)[45];
     this.pacer = [];
     if (usual < 1 / 32) return;
+    if (SpriteCard.inBetweens) { SpriteCard.inBetweens = false; return; }
     if (this.sharpness > 1.3) this.sharpness = 1.25;
     else if (this.halo.enabled) this.halo.enabled = false;
     else if (this.sharpness > 0.9) this.sharpness = 0.85;

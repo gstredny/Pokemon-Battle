@@ -85,7 +85,8 @@ first, so a new version shows the next time the game opens.
 | `battle-rules.js` | What a turn does: damage, types, dodges, illness, moves running out, who goes first. The game, the tests and `dev/balance.cjs` all use this one file. |
 | `battle3d.js` | The 3D battlefield. `dev/README.md` covers working on it. |
 | `sprite-card.js`, `gif-frames.js` | A Pokemon's animated sprite in the 3D scene. |
-| `sprite-relief.js` | Turns a real Pokemon's sprite into a rounded, lit body with fur, scales, rock, feathers or skin. |
+| `sprite-parts.js` | Takes a real Pokemon's sprite apart: true colours, painted shade, outlines, eyes and flames. |
+| `sprite-relief.js` | Builds those parts up into a rounded, lit body with fur, scales, rock, feathers or skin. |
 | `trainer-cloth.js`, `half-joints.js` | Cloth, skin and hair on the show trainers; joints that bend without pinching. |
 | `particles.js`, `glow.js` | Fire, smoke, dust and sparks; the glow around bright things. |
 | `arenas/` | The ten places. `arenas/thumbs/` holds their pictures for the picker. |
