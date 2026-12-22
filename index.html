@@ -33,6 +33,12 @@
       height: var(--vh, 100vh);
       overflow: auto;
     }
+    /* Full screen and sound: top right, except in a battle, where player 2's
+       moves are there, so they go to the bottom middle. */
+    .corner-button { position: fixed; top: 10px; right: calc(10px + env(safe-area-inset-right)); }
+    .corner-button.sound { right: calc(58px + env(safe-area-inset-right)); }
+    .in-battle .corner-button { top: auto; bottom: calc(6px + env(safe-area-inset-bottom)); right: calc(50% - 44px); }
+    .in-battle .corner-button.sound { right: calc(50% + 4px); }
     /* The game is played sideways. A phone held upright gets a "turn me" screen. */
     #turn-phone { display: none; }
     @media (orientation: portrait) and (max-width: 600px) {
@@ -289,10 +295,8 @@ const FullscreenButton = () => {
       <button
         onClick={toggleFullscreen}
         title={isFullscreen ? "Exit Fullscreen" : "Enter Fullscreen"}
+        className="corner-button"
         style={{
-          position: "fixed",
-          top: "10px",
-          right: "calc(10px + env(safe-area-inset-right))",
           width: "40px",
           height: "40px",
           background: "rgba(0, 0, 0, 0.6)",
@@ -525,8 +529,8 @@ const MuteButton = () => {
   const [muted, setMuted] = useState(Music.muted);
   const toggle = () => { Music.setMuted(!muted); setMuted(!muted); };
   return (
-    <button onClick={toggle} title={muted ? 'Sound on' : 'Sound off'} style={{
-      position: 'fixed', top: '10px', right: 'calc(58px + env(safe-area-inset-right))', width: '40px', height: '40px',
+    <button onClick={toggle} title={muted ? 'Sound on' : 'Sound off'} className="corner-button sound" style={{
+      width: '40px', height: '40px',
       background: 'rgba(0, 0, 0, 0.6)', border: '2px solid rgba(255, 255, 255, 0.3)', borderRadius: '8px',
       color: 'white', fontSize: '20px', cursor: 'pointer', zIndex: 9999,
       display: 'flex', alignItems: 'center', justifyContent: 'center',
@@ -652,7 +656,7 @@ const PokemonCard = ({ pokemon, selected, onClick, disabled }) => {
   );
 };
 
-const BattlePokemon = ({ pokemon, hp, maxHp, status, statBoosts, shaking, flashing, fainting, isActive }) => {
+const BattlePokemon = ({ pokemon, hp, maxHp, status, statBoosts, attacking, shaking, flashing, fainting, isActive }) => {
   const typeData = TYPE_DATA[pokemon.type];
   const statusInfo = status ? STATUS_DATA[status] : null;
 
@@ -661,7 +665,6 @@ const BattlePokemon = ({ pokemon, hp, maxHp, status, statBoosts, shaking, flashi
       <style>{`
         @keyframes shake { 0%, 100% { transform: translateX(0); } 20% { transform: translateX(-10px); } 40% { transform: translateX(10px); } 60% { transform: translateX(-6px); } 80% { transform: translateX(6px); } }
         @keyframes faint { 0% { transform: translateY(0) rotate(0); opacity: 1; } 100% { transform: translateY(50px) rotate(15deg); opacity: 0; } }
-        @keyframes float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-5px); } }
       `}</style>
       {statusInfo && <div style={{ padding: '2px 6px', borderRadius: '5px', backgroundColor: statusInfo.color, color: 'white', fontSize: '9px', fontWeight: 'bold', marginBottom: '2px' }}>{statusInfo.icon} {statusInfo.name}</div>}
       {statBoosts && (statBoosts.atk > 0 || statBoosts.def > 0 || statBoosts.spd > 0) && (
@@ -671,15 +674,15 @@ const BattlePokemon = ({ pokemon, hp, maxHp, status, statBoosts, shaking, flashi
           {statBoosts.spd > 0 && <span style={{ background: '#4CAF50', padding: '1px 3px', borderRadius: '3px', color: 'white', fontSize: '8px', fontWeight: 'bold' }}>+{statBoosts.spd}SPD</span>}
         </div>
       )}
-      <img
+      <StillPicture
         src={pokemon.img}
         alt={pokemon.name}
+        moving={attacking}
         style={{
           width: '96px',
           height: '96px',
           objectFit: 'contain',
           imageRendering: 'pixelated',
-          animation: 'float 2s ease-in-out infinite',
           filter: isActive ? 'drop-shadow(0 0 8px #FFD700)' : 'drop-shadow(0 2px 4px rgba(0,0,0,0.3))',
           transition: 'filter 0.1s'
         }}
@@ -696,8 +699,27 @@ const BattlePokemon = ({ pokemon, hp, maxHp, status, statBoosts, shaking, flashi
   );
 };
 
+// A Pokemon's moving picture, held on its first frame until it is `moving`.
+const StillPicture = ({ src, alt, moving, style }) => {
+  const [still, setStill] = useState(null);   // { src, first }: its first frame, as a picture
+  useEffect(() => {
+    const picture = new Image();
+    picture.onload = () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = picture.naturalWidth; canvas.height = picture.naturalHeight;
+      canvas.getContext('2d').drawImage(picture, 0, 0);
+      setStill({ src, first: canvas.toDataURL() });
+    };
+    picture.src = src;
+    return () => { picture.onload = null; };
+  }, [src]);
+  const first = still?.src === src && still.first;
+  return <img src={!moving && first || src} alt={alt} data-fighter={moving || !first ? 'moving' : 'still'} style={style} />;
+};
+
 // One move. Small print under its name: how many are left, and how well it will
 // work on the Pokemon it is aimed at (an arm when this place makes it stronger).
+// While it cannot be tapped it dims but keeps its colour; grey means used up.
 const AttackButton = ({ attack, left, foe, place, onClick, disabled: locked, slotIndex }) => {
   const typeData = TYPE_DATA[attack.type] || TYPE_DATA.normal;
   const moveIcon = MOVE_ICONS[attack.name] || typeData.icon;
@@ -715,15 +737,25 @@ const AttackButton = ({ attack, left, foe, place, onClick, disabled: locked, slo
   const slot = slotColors[slotIndex % 4];
 
   return (
-    <button onClick={onClick} disabled={disabled} style={{ padding: '8px 8px', fontSize: '14px', fontWeight: 'bold', minHeight: '56px', background: disabled ? '#444' : slot.bg, color: 'white', border: `2px solid ${disabled ? '#555' : slot.border}`, borderRadius: '6px', cursor: disabled ? 'not-allowed' : 'pointer', boxShadow: disabled ? 'none' : '0 2px 5px rgba(0,0,0,0.3)', textShadow: '1px 1px 1px rgba(0,0,0,0.5)', minWidth: '115px', display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '4px' }}>
-      <span style={{ fontSize: '20px' }}>{moveIcon}</span>
-      <span>
+    <button onClick={onClick} disabled={disabled} style={{ minHeight: 'min(47px, 13.5vh)', width: '100%', padding: '1px 5px', fontSize: attack.name.length > 12 ? '14px' : '17px', lineHeight: attack.name.length > 12 ? '14px' : '19px', fontWeight: 'bold', textAlign: 'center', background: left <= 0 ? '#444' : disabled ? `linear-gradient(rgba(10,12,24,0.62), rgba(10,12,24,0.62)), ${slot.bg}` : slot.bg, color: disabled ? '#dcdfea' : 'white', border: `2px solid ${left <= 0 ? '#555' : disabled ? 'rgba(255,255,255,0.18)' : slot.border}`, borderRadius: '7px', cursor: disabled ? 'not-allowed' : 'pointer', display: 'flex', alignItems: 'center', gap: '4px', textShadow: '0 1px 2px #000', WebkitTapHighlightColor: 'transparent', touchAction: 'manipulation' }}>
+      <span style={{ width: '25px', flexShrink: 0, fontSize: '20px' }}>{moveIcon}</span>
+      <span style={{ flex: 1, minWidth: 0 }}>
         {attack.name}
-        <span style={{ display: 'block', fontSize: '10px', lineHeight: '13px', whiteSpace: 'nowrap', opacity: 0.95 }}>{Number.isFinite(left) && `×${left} `}{hint}{lift}</span>
+        <span style={{ display: 'block', fontSize: '11px', lineHeight: '13px', whiteSpace: 'nowrap', opacity: 0.95 }}>{Number.isFinite(left) && `×${left} `}{hint}{lift}</span>
       </span>
     </button>
   );
 };
+
+// One player's moves, one under the other, always on show at their own edge of
+// the screen: lit when it is their turn, dimmed while they wait and plan.
+const SIDE_WIDTH = 176;
+const WAITING = 'rgba(255,255,255,0.28)';   // the border while it is the other's turn: gold only ever means "your turn"
+const MoveList = ({ player, fighter, foe, place, isTurn, locked, onMove }) => (
+  <div data-moves={player} style={{ minHeight: 0, display: 'flex', flexDirection: 'column', gap: '3px', padding: '4px', borderRadius: '10px', background: 'rgba(0,0,0,0.45)', border: `2px solid ${isTurn ? '#FFD700' : WAITING}`, boxShadow: isTurn ? '0 0 10px #FFD700' : 'none' }}>
+    {BattleRules.movesOf(fighter).map(({ move, slot, left }, i) => <AttackButton key={i} attack={move} left={left} foe={foe} place={place} disabled={!isTurn || locked} onClick={() => onMove(slot)} slotIndex={i} />)}
+  </div>
+);
 
 const AttackAnimation = ({ type, side }) => {
   const typeData = TYPE_DATA[type] || TYPE_DATA.normal;
@@ -787,13 +819,14 @@ const can3D = () => {
 // The 3D battlefield (battle3d.js) filling its parent. Made once per battle;
 // hands the scene up through onReady, or reports onError so the game can fall
 // back to the classic battle.
-const MOVES_PANEL_WIDTH = 250; // the move buttons floating at the left of the 3D battle
-// How far the phone's camera bump reaches in from the left edge (0 on phones without one).
-const safeLeft = () => {
+// How many pixels each player's column covers at the left and right, with what
+// the phone's camera bump takes there (0 on phones without one).
+const sideInsets = () => {
   const probe = document.createElement('div');
-  probe.style.paddingLeft = 'env(safe-area-inset-left)';
+  probe.style.cssText = 'padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right)';
   document.body.appendChild(probe);
-  const px = parseFloat(getComputedStyle(probe).paddingLeft) || 0;
+  const { paddingLeft, paddingRight } = getComputedStyle(probe);
+  const px = [paddingLeft, paddingRight].map(side => (parseFloat(side) || 0) + SIDE_WIDTH + 12);
   probe.remove();
   return px;
 };
@@ -803,7 +836,7 @@ const Battle3DStage = ({ arena, trainers, onReady, onError }) => {
   useEffect(() => {
     let scene = null, tooLong;
     try {
-      scene = window.Battle3D.create({ container: ref.current, arena, trainers, insetLeft: () => safeLeft() + MOVES_PANEL_WIDTH + 12 });
+      scene = window.Battle3D.create({ container: ref.current, arena, trainers, insets: sideInsets });
       scene.onError = onError;
       onReady(scene);
       // A place takes a while to download the first time: its picture stands in.
@@ -825,18 +858,16 @@ const Battle3DStage = ({ arena, trainers, onReady, onError }) => {
 
 // A trainer's box floating over the 3D battlefield: their team (tap to
 // switch), the Pokemon that is out, its status, boosts and health.
-const HudCard = ({ trainer, team, hpArray, activeIndex, statuses, boosts, isTurn, canSwitch, onSwitch, style }) => {
+const HudCard = ({ trainer, team, hpArray, activeIndex, statuses, boosts, isTurn, canSwitch, onSwitch }) => {
   const pokemon = team[activeIndex];
   const status = statuses[activeIndex];
   const statusInfo = status ? STATUS_DATA[status] : null;
   const b = boosts[activeIndex] || {};
   const hp = hpArray[activeIndex];
   return (
-    <div style={{ position: 'absolute', zIndex: 2, width: '196px', padding: '5px 7px', borderRadius: '10px', background: 'rgba(14,16,28,0.8)', border: `2px solid ${isTurn ? '#FFD700' : trainer.color}`, boxShadow: isTurn ? '0 0 10px #FFD700' : '0 2px 6px rgba(0,0,0,0.5)', color: 'white', ...style }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '12px', fontWeight: 'bold' }}>
-        <img src={trainer.img} alt={trainer.name} style={{ width: '16px', height: '16px', imageRendering: 'pixelated' }} />
-        <span style={{ color: trainer.color, textShadow: '0 1px 2px #000', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{trainer.name}</span>
-        {isTurn && <span style={{ color: '#FFD700', animation: 'pulse 1s infinite' }}>★</span>}
+    <div style={{ flexShrink: 0, padding: '4px 6px', borderRadius: '10px', background: 'rgba(14,16,28,0.8)', border: `2px solid ${isTurn ? '#FFD700' : WAITING}`, boxShadow: isTurn ? '0 0 10px #FFD700' : '0 2px 6px rgba(0,0,0,0.5)', color: 'white' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '3px', fontSize: '12px', fontWeight: 'bold' }}>
+        <span style={{ color: `color-mix(in srgb, ${trainer.color} 60%, white)`, textShadow: '0 1px 2px #000', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{trainer.name}</span>
         <div style={{ marginLeft: 'auto', display: 'flex', gap: '3px' }}>
           {team.map((p, i) => {
             const alive = hpArray[i] > 0;
@@ -900,6 +931,7 @@ function PokemonBattle() {
   const p1 = listOf(player1Side), p2 = listOf(player2Side);
   
   const landscape = useIsLandscape();
+  useEffect(() => { document.body.classList.toggle('in-battle', phase === 'battle'); }, [phase]);
 
   const addFloatingText = (text, color, large = false, side = null) => {
     const id = Date.now() + Math.random();
@@ -1340,52 +1372,70 @@ function PokemonBattle() {
     );
   }
 
+  // Each player's column: who they are and how they are doing, then their moves.
+  const playerSide = player => {
+    const [side, trainer, active] = player === 1 ? [p1, trainer1, player1Active] : [p2, trainer2, player2Active];
+    const [fighters, foe] = player === 1 ? [player1Side, p2.team[player2Active]] : [player2Side, p1.team[player1Active]];
+    const isTurn = turn === player, locked = animating || (use3D && busy3D > 0) || !!choosing;
+    return {
+      side, trainer, active, isTurn, canSwitch: isTurn && !locked,
+      moves: <MoveList player={player} fighter={fighters[active]} foe={foe} place={scene.id} isTurn={isTurn} locked={locked} onMove={doAttack} />,
+    };
+  };
+
   if (phase === 'battle' && use3D) {
-    const p1Pokemon = p1.team[player1Active];
-    const p2Pokemon = p2.team[player2Active];
-    const currentPokemon = turn === 1 ? p1Pokemon : p2Pokemon;
-    const currentTrainer = turn === 1 ? trainer1 : trainer2;
-    const foePokemon = turn === 1 ? p2Pokemon : p1Pokemon;
-    const moves = BattleRules.movesOf(turn === 1 ? player1Side[player1Active] : player2Side[player2Active]);
     const whosNext = choosing && <WhosNext trainer={trainerOf(choosing.player)} side={choosing.player === 1 ? player1Side : player2Side} onPick={choosing.pick} />;
-    const locked = animating || busy3D > 0;
-    // The battlefield fills the whole screen. The turn message floats at the
-    // top, and the move buttons float on the left beside player 1's trainer,
-    // so the middle stays clear for the fight. The tree never changes shape,
-    // so turning the phone does not rebuild the 3D scene.
+    // The battlefield fills the whole screen. Player 1 has the left edge and
+    // player 2 the right, like their Pokemon, so the middle stays clear for the
+    // fight. The tree never changes shape, so turning the phone does not
+    // rebuild the 3D scene.
+    const column = (player, edge) => {
+      const { side, trainer, active, isTurn, canSwitch, moves } = playerSide(player);
+      return (
+        <div style={{ position: 'absolute', zIndex: 2, top: 'calc(6px + env(safe-area-inset-top))', [edge]: `calc(6px + env(safe-area-inset-${edge}))`, width: `${SIDE_WIDTH}px`, maxHeight: 'calc(100% - 12px)', display: 'flex', flexDirection: 'column', gap: '5px' }}>
+          <HudCard trainer={trainer} team={side.team} hpArray={side.hp} activeIndex={active} statuses={side.statuses} boosts={side.boosts} isTurn={isTurn} canSwitch={canSwitch} onSwitch={handleSwitch} />
+          {moves}
+        </div>
+      );
+    };
+    const beside = edge => `calc(${SIDE_WIDTH + 14}px + env(safe-area-inset-${edge}))`;
     return (
       <div style={{ height: 'var(--vh, 100vh)', position: 'relative', overflow: 'hidden', fontFamily: "'Segoe UI', sans-serif", background: '#000' }}>
         {screenFlash && <ScreenFlash color={screenFlash} />}
         {whosNext}
         <div style={{ position: 'absolute', inset: 0 }}>
           <Battle3DStage arena={scene.id} trainers={[trainer1.id, trainer2.id]} onReady={setScene3d} onError={() => { setScene3d(null); setUse3D(false); }} />
-          <HudCard trainer={trainer2} team={p2.team} hpArray={p2.hp} activeIndex={player2Active} statuses={p2.statuses} boosts={p2.boosts} isTurn={turn === 2} canSwitch={turn === 2 && !locked} onSwitch={handleSwitch} style={{ top: '6px', left: 'calc(6px + env(safe-area-inset-left))' }} />
-          <HudCard trainer={trainer1} team={p1.team} hpArray={p1.hp} activeIndex={player1Active} statuses={p1.statuses} boosts={p1.boosts} isTurn={turn === 1} canSwitch={turn === 1 && !locked} onSwitch={handleSwitch} style={{ bottom: 'calc(6px + env(safe-area-inset-bottom))', right: 'calc(6px + env(safe-area-inset-right))' }} />
           {floatingTexts.map(ft => <FloatingText key={ft.id} text={ft.text} color={ft.color} large={ft.large} x={ft.x} y={ft.y} />)}
         </div>
-        <div style={{ position: 'absolute', zIndex: 3, top: '8px', left: '50%', transform: 'translateX(-50%)', maxWidth: '42%', textAlign: 'center', padding: '3px 12px', borderRadius: '14px', background: 'rgba(0,0,0,0.6)', color: currentTrainer.color, fontSize: '15px', fontWeight: 'bold', textShadow: '0 1px 2px #000' }}>{message}</div>
-        <div style={{ position: 'absolute', zIndex: 3, left: 'calc(6px + env(safe-area-inset-left))', top: '50%', transform: 'translateY(-38%)', width: `${MOVES_PANEL_WIDTH}px`, background: 'rgba(0,0,0,0.45)', borderRadius: '10px', padding: '5px', border: `2px solid ${currentTrainer.color}` }}>
-          <div style={{ fontSize: '13px', color: '#FFD700', marginBottom: '3px', fontWeight: 'bold', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '3px', textShadow: '0 1px 2px #000' }}>
-            <img src={currentPokemon.img} alt={currentPokemon.name} style={{ width: '24px', height: '24px' }} />
-            {currentTrainer.name}'s {currentPokemon.name}
-          </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '3px' }}>
-            {moves.map(({ move, slot, left }, i) => <AttackButton key={i} attack={move} left={left} foe={foePokemon} place={scene.id} disabled={locked} onClick={() => doAttack(slot)} slotIndex={i} />)}
-          </div>
+        {column(1, 'left')}
+        {column(2, 'right')}
+        <div style={{ position: 'absolute', zIndex: 3, top: '8px', left: beside('left'), right: beside('right'), display: 'flex', justifyContent: 'center', pointerEvents: 'none' }}>
+          <div data-message style={{ textAlign: 'center', padding: '3px 12px', borderRadius: '14px', background: 'rgba(0,0,0,0.6)', color: (turn === 1 ? trainer1 : trainer2).color, fontSize: '15px', fontWeight: 'bold', textShadow: '0 1px 2px #000' }}>{message}</div>
         </div>
-        <style>{`@keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }`}</style>
       </div>
     );
   }
 
   if (phase === 'battle') {
-    const p1Pokemon = p1.team[player1Active];
-    const p2Pokemon = p2.team[player2Active];
-    const currentPokemon = turn === 1 ? p1Pokemon : p2Pokemon;
-    const currentTrainer = turn === 1 ? trainer1 : trainer2;
-    const foePokemon = turn === 1 ? p2Pokemon : p1Pokemon;
-    const moves = BattleRules.movesOf(turn === 1 ? player1Side[player1Active] : player2Side[player2Active]);
     const whosNext = choosing && <WhosNext trainer={trainerOf(choosing.player)} side={choosing.player === 1 ? player1Side : player2Side} onPick={choosing.pick} />;
+    // Player 1 on the left and player 2 on the right, moves at the outer edges.
+    const half = player => {
+      const { side, trainer, active, isTurn, canSwitch, moves } = playerSide(player);
+      const pokemon = side.team[active];
+      return (
+        <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: player === 1 ? 'row' : 'row-reverse', alignItems: 'center', gap: '6px' }}>
+          <div style={{ width: `${SIDE_WIDTH}px`, flexShrink: 0 }}>{moves}</div>
+          <div style={{ flex: 1, minWidth: 0, textAlign: 'center' }}>
+            <div style={{ fontSize: '15px', fontWeight: 'bold', marginBottom: '2px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px' }}>
+              <img src={trainer.img} alt={trainer.name} style={{ width: '18px', height: '18px', imageRendering: 'pixelated' }} />
+              <span style={{ color: trainer.color, textShadow: '0 1px 2px #000' }}>{trainer.name}</span>
+            </div>
+            <TeamIndicator team={side.team} hpArray={side.hp} activeIndex={active} statuses={side.statuses} canSwitch={canSwitch} onSwitch={handleSwitch} />
+            <BattlePokemon pokemon={pokemon} hp={side.hp[active]} maxHp={pokemon.hp} status={side.statuses[active]} statBoosts={side.boosts[active]} attacking={attackAnim?.side === (player === 1 ? 'left' : 'right')} shaking={shakeTarget === player} flashing={flashTarget === player} fainting={!!(faintingPokemon & player)} isActive={isTurn} />
+          </div>
+        </div>
+      );
+    };
     return (
       <div style={{ height: 'var(--vh, 100vh)', position: 'relative', fontFamily: "'Segoe UI', sans-serif", display: 'flex', flexDirection: 'column' }}>
         <AnimatedBackground battle scene={scene} />
@@ -1395,47 +1445,13 @@ function PokemonBattle() {
         {floatingTexts.map(ft => <FloatingText key={ft.id} text={ft.text} color={ft.color} large={ft.large} x={ft.x} />)}
         
         <div style={{ position: 'relative', zIndex: 1, textAlign: 'center', padding: '4px 10px', background: 'rgba(0,0,0,0.7)' }}>
-          <div style={{ color: currentTrainer.color, fontSize: '16px', fontWeight: 'bold' }}>{message}</div>
+          <div data-message style={{ color: (turn === 1 ? trainer1 : trainer2).color, fontSize: '16px', fontWeight: 'bold' }}>{message}</div>
         </div>
         
-        <div style={{ position: 'relative', zIndex: 1, flex: 1, display: 'flex', flexDirection: landscape ? 'row' : 'column', alignItems: 'center', justifyContent: 'space-around', padding: '4px 8px', gap: '4px', minHeight: 0, overflow: 'hidden' }}>
-          {/* Player 2: above you in portrait, to your right when turned sideways */}
-          <div style={{ width: landscape ? 'auto' : '100%', flex: landscape ? 1 : 'none', order: landscape ? 3 : 1, textAlign: 'center' }}>
-            <div style={{ fontSize: '15px', fontWeight: 'bold', color: turn === 2 ? '#FFD700' : '#888', marginBottom: '2px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px' }}>
-              <span style={{ color: trainer2.color }}>{trainer2.name}</span>
-              <img src={trainer2.img} alt={trainer2.name} style={{ width: '18px', height: '18px', imageRendering: 'pixelated' }} />
-              {turn === 2 && <span style={{ animation: 'pulse 1s infinite' }}>◀</span>}
-            </div>
-            <TeamIndicator team={p2.team} hpArray={p2.hp} activeIndex={player2Active} statuses={p2.statuses} canSwitch={turn === 2 && !animating} onSwitch={handleSwitch} />
-            <BattlePokemon pokemon={p2Pokemon} hp={p2.hp[player2Active]} maxHp={p2Pokemon.hp} status={p2.statuses[player2Active]} statBoosts={p2.boosts[player2Active]} shaking={shakeTarget === 2} flashing={flashTarget === 2} fainting={!!(faintingPokemon & 2)} isActive={turn === 2} />
-          </div>
-
-          {/* Player 1 */}
-          <div style={{ width: landscape ? 'auto' : '100%', flex: landscape ? 1 : 'none', order: landscape ? 1 : 2, textAlign: 'center' }}>
-            <div style={{ fontSize: '15px', fontWeight: 'bold', color: turn === 1 ? '#FFD700' : '#888', marginBottom: '2px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px' }}>
-              {turn === 1 && <span style={{ animation: 'pulse 1s infinite' }}>▶</span>}
-              <img src={trainer1.img} alt={trainer1.name} style={{ width: '18px', height: '18px', imageRendering: 'pixelated' }} />
-              <span style={{ color: trainer1.color }}>{trainer1.name}</span>
-            </div>
-            <TeamIndicator team={p1.team} hpArray={p1.hp} activeIndex={player1Active} statuses={p1.statuses} canSwitch={turn === 1 && !animating} onSwitch={handleSwitch} />
-            <BattlePokemon pokemon={p1Pokemon} hp={p1.hp[player1Active]} maxHp={p1Pokemon.hp} status={p1.statuses[player1Active]} statBoosts={p1.boosts[player1Active]} shaking={shakeTarget === 1} flashing={flashTarget === 1} fainting={!!(faintingPokemon & 1)} isActive={turn === 1} />
-          </div>
-
-          {/* Moves for whoever's turn it is */}
-          <div style={{ width: landscape ? '300px' : '100%', flexShrink: 0, maxWidth: '360px', order: landscape ? 2 : 3, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '2px' }}>
-            <div style={{ fontSize: landscape ? '16px' : '20px' }}>⚔️</div>
-            <div style={{ background: 'rgba(0,0,0,0.6)', borderRadius: '10px', padding: '6px', border: `2px solid ${currentTrainer.color}` }}>
-              <div style={{ fontSize: '14px', color: '#FFD700', marginBottom: '4px', fontWeight: 'bold', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '3px' }}>
-                <img src={currentPokemon.img} alt={currentPokemon.name} style={{ width: '28px', height: '28px' }} />
-                {currentPokemon.name}
-              </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '2px' }}>
-                {moves.map(({ move, slot, left }, i) => <AttackButton key={i} attack={move} left={left} foe={foePokemon} place={scene.id} disabled={animating} onClick={() => doAttack(slot)} slotIndex={i} />)}
-              </div>
-            </div>
-          </div>
+        <div style={{ position: 'relative', zIndex: 1, flex: 1, display: 'flex', flexDirection: landscape ? 'row' : 'column-reverse', alignItems: landscape ? 'center' : 'stretch', padding: '4px 8px', gap: '8px', minHeight: 0, overflow: 'hidden' }}>
+          {half(1)}
+          {half(2)}
         </div>
-        <style>{`@keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }`}</style>
       </div>
     );
   }

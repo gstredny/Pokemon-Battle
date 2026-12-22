@@ -1061,11 +1061,11 @@ class PokemonActor {
     this.opacity = 1;
     this.filter = 'none';
     this.status = null;  // 'burn', 'frozen'...: move-effects.js ailment()
+    this.acting = false; // making its move; until then it stands perfectly still
     this.visible = false;
     this.worldH = 1.6;
     this.drop = 0;
     this.footprint = 1.2;
-    this.clock = 0;
     this.shadow = new THREE.Mesh(new THREE.CircleGeometry(1, 24), new THREE.MeshBasicMaterial({ map: SHADOW_DOT(), transparent: true, depthWrite: false, color: '#000000' }));
     this.shadow.rotation.x = -Math.PI / 2;
     this.shadow.renderOrder = 2;
@@ -1107,13 +1107,12 @@ class PokemonActor {
       if (this.card) this.card.root.visible = false;
       return;
     }
-    this.clock += dt;
     if (this.card) {
       // The feet stay on the ground, whatever the animation does; the kids'
-      // pictures do not move by themselves, so they bounce gently instead.
+      // pictures do not move by themselves, so they bounce as they act.
       const foot = this.card.foot();
       if (foot !== null) this.drop += ((1 - foot) * this.worldH - this.drop) * Math.min(1, dt * 14);
-      const bob = this.status === 'frozen' ? 0 : Math.abs(Math.sin(this.clock * (this.status === 'sleep' ? 0.9 : 2.6))) * (foot === null ? 0.07 : 0.012) * s;
+      const bob = this.card.life * Math.abs(Math.sin(this.card.wave * 0.0052)) * (foot === null ? 0.07 : 0.012) * s;
       this.rise += bob;
       this.card.follow(this, camera, this.worldH, this.drop, dt);
       this.rise -= bob;
@@ -1182,24 +1181,24 @@ const LAYOUTS = {
   // they look the same size, and their Pokemon fight between and behind them.
   // They face across the clearing (`face`), so the camera sees their faces.
   landscape: {
-    1: { trainer: V(-4.15, 0, 2.7), spot: V(-2.0, 0, 0.0), face: V(2.4, 0, 3.1) },
-    2: { trainer: V(4.45, 0, 2.7), spot: V(2.3, 0, -2.6), face: V(-2.0, 0, 3.1) },
+    1: { trainer: V(-2.9, 0, 2.7), spot: V(-2.0, 0, 0.0), face: V(2.4, 0, 3.1) },
+    2: { trainer: V(3.3, 0, 2.7), spot: V(2.3, 0, -2.6), face: V(-2.0, 0, 3.1) },
     racks: { 1: V(0.9, 0, -0.9), 2: V(-0.9, 0, -0.9) },
     camera: { pos: V(0.4, 2.75, 9.7), look: V(0.2, 1.75, -1.8), fov: 40 },
   },
 };
 
-const LANDSCAPE_ASPECT = 2.1; // the width/height the landscape camera pose is framed for
+const LANDSCAPE_ASPECT = 1.46; // the width/height the landscape camera pose is framed for
 
 const EXPOSURE = 1.05;
 
 class BattleScene {
-  // insetLeft: how many pixels the game's buttons cover at the left edge when
-  // sideways. Asked again each time the phone turns.
-  constructor({ container, arena, trainers, seed = 1, insetLeft = () => 0 }) {
+  // insets: how many pixels each player's buttons cover at the left and right
+  // edges when sideways. Asked again each time the phone turns.
+  constructor({ container, arena, trainers, seed = 1, insets = () => [0, 0] }) {
     if (!ARENAS[arena]) throw new Error(`Unknown arena "${arena}"`);
     this.container = container;
-    this.insetLeft = insetLeft;
+    this.insets = insets;
     this.timeline = new Timeline();
     this.queues = { 1: Promise.resolve(), 2: Promise.resolve() };
     this.disposed = false;
@@ -1317,12 +1316,12 @@ class BattleScene {
     this.width = w; this.height = h;
     this.renderer.setSize(w, h, false);
     this.halo.resize(this.canvas.width, this.canvas.height);
-    // Sideways, the battle is framed in the open area right of the buttons
-    // (fw wide), and the scenery carries on behind the buttons.
-    const inset = w > h ? Math.min(this.insetLeft(), w * 0.4) : 0;
-    const fw = w - inset;
+    // Sideways, the battle is framed in the open area between the two players'
+    // buttons (fw wide), and the scenery carries on behind them.
+    const [left, right] = w > h ? this.insets().map(px => Math.min(px, w * 0.35)) : [0, 0];
+    const fw = w - left - right;
     this.camera.aspect = fw / h;
-    if (inset) this.camera.setViewOffset(fw, h, -inset, 0, w, h);
+    if (left || right) this.camera.setViewOffset(fw, h, -left, 0, w, h);
     else this.camera.clearViewOffset();
     const layout = w > h ? LAYOUTS.landscape : LAYOUTS.portrait;
     if (layout !== this.layout) {
@@ -1402,8 +1401,8 @@ class BattleScene {
     if (this.specks.glowing) this.halo.render(this.scene, this.camera);
   }
 
-  // Ease toward the orientation's pose, then add on top: the opening pull-in, a
-  // slow hand-held drift, leaning in on the action, the punch and shake of a hit.
+  // Ease toward the orientation's pose, then add on top: the opening pull-in,
+  // leaning in on the action, the punch and shake of a hit. It holds still in between.
   aim(dt, t) {
     const k = 1 - Math.pow(0.001, dt), cam = this.camera, { pose, push } = this;
     pose.pos.lerp(this.targetPose.pos, k);
@@ -1411,8 +1410,8 @@ class BattleScene {
     pose.fov = lerp(pose.fov, this.targetPose.fov, k);
     const intro = 1 - this.introK;
     cam.position.copy(pose.pos);
-    cam.position.x += Math.sin(t * 0.31) * 0.12 - intro * 1.5;
-    cam.position.y += Math.sin(t * 0.43 + 1) * 0.05 + intro * 2.2;
+    cam.position.x -= intro * 1.5;
+    cam.position.y += intro * 2.2;
     cam.position.z += intro * 5;
     cam.position.lerp(push.at, push.k * 0.3);
     const look = this.look ??= new THREE.Vector3();
@@ -1510,7 +1509,7 @@ class BattleScene {
       const trainer = this.trainers[side];
       const actor = this.actors[side];
       const spot = this.layout[side].spot;
-      actor.visible = false; actor.scale = 0; actor.rise = 0; actor.rot = actor.bend = actor.yaw = 0; actor.opacity = 1; actor.offset.set(0, 0, 0); actor.filter = 'none'; actor.status = null;
+      actor.visible = false; actor.scale = 0; actor.rise = 0; actor.rot = actor.bend = actor.yaw = 0; actor.opacity = 1; actor.offset.set(0, 0, 0); actor.filter = 'none'; actor.status = null; actor.acting = false;
       const loading = actor.set(pokemon).then(() => { this.scene.userData.fighters[side] = actor.card && { canvas: actor.card.canvas, box: actor.card.box }; });
 
       const ball = makePokeball();
@@ -1594,11 +1593,12 @@ class BattleScene {
       const actor = this.actors[side];
       if (!actor.visible) return;
       const spot = this.layout[side].spot, tall = heightFor(actor.pokemon?.img);
+      actor.acting = true;
       this.trainers[side].order = ORDER;
       this.flash(spot, color, 1.5, 0.7);
       ring(this.fx, V(spot.x, 0.06, spot.z), { color, from: 2.2, to: 0.6, duration: 0.6 });
       this.timeline.tween(0.7, k => { actor.rise = Math.sin(k * Math.PI) * 0.35; actor.filter = `brightness(${1 + Math.sin(k * Math.PI) * 0.8})`; })
-        .then(() => { actor.rise = 0; actor.filter = 'none'; });
+        .then(() => { actor.rise = 0; actor.filter = 'none'; actor.acting = false; });
       let turn = 0;
       await this.timeline.tween(0.55, k => {
         for (let i = 0; i < 3; i++) {
@@ -1625,6 +1625,7 @@ class BattleScene {
     return this.enqueue(side, async () => {
       const actor = this.actors[side];
       if (!actor.visible) return;
+      actor.acting = true;
       const home = this.layout[side].spot, foe = this.layout[other].spot;
       const dir = foe.clone().sub(home).normalize(), wide = new THREE.Vector3(-dir.z, 0, dir.x);
       const chest = s => Math.min(heightFor(this.actors[s].pokemon?.img) * 0.45, 1.5);
@@ -1652,7 +1653,7 @@ class BattleScene {
       if (style === 'dash') {
         await this.dash(actor, type, dir, wide, home, foe, power, result, other);
         if (result === 'hit') this.land(type, to, power, style, big);
-        settle(actor.offset.clone(), result === 'hit' ? 0.45 : 0.55);
+        settle(actor.offset.clone(), result === 'hit' ? 0.45 : 0.55).then(() => { actor.acting = false; });
         return;
       }
       // Let it go: a lunge as it leaves, then the attack flies on its own.
@@ -1667,6 +1668,7 @@ class BattleScene {
       const past = result === 'hit' ? to : result === 'dodge' ? to.clone().addScaledVector(dir, 1.5) : to.clone().addScaledVector(dir, 4).add(new THREE.Vector3(-dir.z, 1.2, dir.x).multiplyScalar(1.5));
       if (result === 'dodge') this.timeline.wait(style === 'beam' || style === 'bolt' ? 0.3 : 0.1).then(() => this.hopAside(other, dir));
       await travel(this.fx, type, style, from, past, power);
+      actor.acting = false;
       if (result === 'hit') this.land(type, to, power, style, big);
     });
   }

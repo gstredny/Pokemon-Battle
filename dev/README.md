@@ -32,6 +32,7 @@ node dev/play-check.mjs --no3d   # the same on a phone without 3D: must fall bac
 PLACE='Frozen Peak' node dev/play-check.mjs   # in another place
 node dev/battle-edge-check.cjs   # the battle screen's own code, without a browser
 node dev/trouble-check.mjs       # a dropped picture, a slow place, lost 3D graphics, offline saving cut short
+node dev/screen-check.mjs        # both players' moves on show at real phone sizes, names fit, Pokemon stand still until they attack
 node dev/sound-check.mjs         # listens: every moment has its sound, none computer-made, silent while it waits (needs ffmpeg)
 ```
 
@@ -70,7 +71,7 @@ where they are in the first frame; later frames are searched for them). Then
 a surface of its own (fur, scales, rock, feathers, slick or skin: `COVERED_IN`
 says which Pokemon gets which). Kids' drawings are left as drawn. All are lit,
 cast a real shadow, land with a squash and flash when hit; real Pokemon keep
-their feet on the ground, and kids' monsters bounce while waiting. On a slow
+their feet on the ground, and all stand still until they attack. On a slow
 phone `keepUp` in `battle3d.js` first drops the frames drawn in between,
 then sharpness, then the glow. Effects pass in front of and behind them. Trainers play
 their Blender clips: Throw, Cheer (the winner) and Slump (the loser), from

@@ -162,7 +162,9 @@ export class SpriteCard {
     this.root = new THREE.Group();
     this.root.add(this.mesh);
     this.ends = gif.frames.reduce((a, f) => [...a, (a.at(-1) || 0) + f.delay], []);
-    this.clock = 0;
+    this.clock = 0;                          // where its own motion is, in ms; 0 is how it stands
+    this.life = 0;                           // 0 standing still .. 1 moving
+    this.wave = 0;
     this.shown = -1;
     this.paint(0);
   }
@@ -193,6 +195,19 @@ export class SpriteCard {
   // The phone took the graphics chip away and gave it back empty.
   revive() { this.relief?.cover(); this.fresh = true; }
 
+  // It stands perfectly still until it acts. Then its own motion plays from the
+  // start, and runs quickly on or back, whichever is nearer, to how it stood.
+  play(acting, ms) {
+    const all = this.ends.at(-1);
+    this.life = THREE.MathUtils.clamp(this.life + (acting ? ms : -ms) / 250, 0, 1);
+    this.wave = this.life ? this.wave + ms : 0;
+    if (acting) { this.clock = (this.clock + ms) % all; this.home = 0; return; }
+    if (!this.clock) return;
+    this.home ||= (this.clock < all / 2 ? -this.clock : all - this.clock) / 450;
+    this.clock += this.home * ms;
+    if (this.clock <= 0 || this.clock >= all) this.clock = this.home = 0;
+  }
+
   // How far down the picture its feet are now, 0-1; null for flyers and pictures that do not move.
   foot() { return this.relief && !this.gif.apart.flies ? this.gif.apart(Math.max(0, this.shown)).foot / this.gif.height : null; }
 
@@ -203,16 +218,15 @@ export class SpriteCard {
     this.root.visible = actor.visible && s > 0.001;
     if (!this.root.visible) return;
     const frozen = actor.status === 'frozen';
-    if (!frozen) this.clock += dt * 1000;
-    const still = this.ends.length === 1;
-    const at = this.clock % this.ends.at(-1), k = this.ends.findIndex(end => at < end);
+    this.play(actor.acting, dt * 1000);
+    const at = this.clock, k = this.ends.findIndex(end => at < end);
     if (k !== this.shown) this.paint(k);
     if (this.relief) this.redraw(k, at, actor, camera);
-    // A picture that does not move by itself breathes and shifts its weight, unless frozen solid.
-    const awake = frozen ? 0 : 1, alive = still ? awake : 0;
-    const breath = 1 + alive * Math.sin(this.clock * 0.0031) * 0.018, sway = alive * Math.sin(this.clock * 0.0013) * 1.6;
-    this.moves.uBreath.value = awake * (0.5 + 0.5 * Math.sin(this.clock * 0.0027)) * 0.05;
-    this.moves.uBend.value = (actor.mirror ? -1 : 1) * actor.bend + alive * Math.sin(this.clock * 0.0017) * 0.02;
+    // While it acts it breathes hard, and a picture that does not move by itself rocks with it.
+    const alive = this.ends.length === 1 ? this.life : 0;
+    const breath = 1 + alive * Math.sin(this.wave * 0.0062) * 0.018, sway = alive * Math.sin(this.wave * 0.0052) * 1.6;
+    this.moves.uBreath.value = this.life * (0.5 - 0.5 * Math.cos(this.wave * 0.0054)) * 0.05;
+    this.moves.uBend.value = (actor.mirror ? -1 : 1) * actor.bend + alive * Math.sin(this.wave * 0.0043) * 0.02;
     const w = worldH * this.gif.width / this.gif.height;
     this.root.position.copy(actor.pos).add(actor.offset);
     this.root.position.y += actor.rise - drop * s;
