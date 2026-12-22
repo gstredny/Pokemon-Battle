@@ -88,6 +88,7 @@ first, so a new version shows the next time the game opens.
 | `sprite-parts.js` | Takes a real Pokemon's sprite apart: true colours, painted shade, outlines, eyes and flames. |
 | `sprite-relief.js` | Builds those parts up into a rounded, lit body with fur, scales, rock, feathers or skin. |
 | `trainer-cloth.js`, `half-joints.js` | Cloth, skin and hair on the show trainers; joints that bend without pinching. |
+| `wardrobe.js`, `dressing-room.js` | What the family can wear, and the dressing room that puts it on them. Each phone remembers its own outfits. |
 | `particles.js`, `glow.js` | Fire, smoke, dust and sparks; the glow around bright things. |
 | `arenas/` | The ten places. `arenas/thumbs/` holds their pictures for the picker. |
 | `move-effects.js`, `effect-kit.js` | Each move type's 3D effect, and the pieces they are made of. |

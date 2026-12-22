@@ -5,12 +5,15 @@
 No ids builds everyone in people.py.
 
 A person is a real human body (human.py) shaped to their age, with photographed
-skin, fitted clothes and hair from people.py. They get the same joint names and
+skin and hair from people.py, carrying a whole wardrobe: every garment, hat and
+cape is there, named, and the game shows the ones the player picked (wardrobe.js,
+dressing-room.js), dyed and printed as they picked. They get the same joint names and
 clips as the cartoon trainers of build_trainer.py, so the game drives both the
 same way. Every bend also has a second, half-turned joint (<joint>Half, driven
 by the game: half-joints.js), which keeps shoulders, elbows and knees from
 pinching. Every export is read back and checked; any breach exits non-zero.
 """
+import itertools
 import math
 import os
 import random
@@ -27,14 +30,16 @@ from PIL import Image, ImageDraw, ImageFilter
 sys.dont_write_bytecode = True   # keep __pycache__ out of dev/blender
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import costume  # noqa: E402
 import human  # noqa: E402
+import pack  # noqa: E402
 import person_clips  # noqa: E402
 import rig  # noqa: E402
-from people import PEOPLE  # noqa: E402
+from people import LETTERS, PEOPLE, WARDROBE  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(HERE))
-MAX_TRIANGLES = 32_000
-MAX_BYTES = 1_700_000
+MAX_TRIANGLES = 75_000        # the whole wardrobe: about half of it is on at once
+MAX_BYTES = 2_300_000
 SIDES = {'R': '_l', 'L': '_r'}      # the rig calls the +x side R; MakeHuman calls it left
 # joint: (parent, the human.py bone it sits on)
 JOINTS = {'hips': (None, None), 'torso': ('hips', None), 'head': ('torso', 'head')}
@@ -114,13 +119,6 @@ def garment(body, folder, part, options):
         cut = ground + (hip - ground) * options['hem']
         piece = clipped(piece, (0, -1, 0), -cut)
         piece['hides'] = {v for v in piece['hides'] if body.verts[v][1] > cut + 0.25}
-    if options.get('sleeveless'):
-        seam = abs(body.heads['upperarm_l'][0]) * 0.86
-        for side in (1, -1):
-            piece = clipped(piece, (side, 0.35, 0), seam + 0.35 * body.heads['upperarm_l'][1])
-        reach = [v for v in piece['hides'] if abs(body.verts[v][0]) + 0.35 * body.verts[v][1]
-                 < seam + 0.35 * body.heads['upperarm_l'][1] - 0.22]
-        piece['hides'] = set(reach)
     return piece
 
 
@@ -143,6 +141,49 @@ def skirt(body, length):
     piece['hides'] = {i for i in body.groups['body'] if hem + 0.7 < body.verts[i][1] < waist - 0.2
                       and abs(body.verts[i][0]) < abs(body.heads['thigh_l'][0]) * 2.6}
     return piece
+
+
+def second_cloth(folder, piece):
+    """For each face, whether it is the shirt under a jacket or dungarees: each connected
+    piece of cloth goes by the colour the photo shows there."""
+    is_shirt = {'male_casualsuit05': lambda c: c[0] > c[1] * 1.25, 'male_worksuit01': lambda c: c.min() > 185}.get(folder)
+    if not is_shirt:
+        return [False] * len(piece['faces'])
+    img = np.asarray(photo(cloth_file(folder, 'diffuse'), 512).convert('RGB'), float)
+    at = {id(f): img[int((1 - np.mean([piece['uvs'][t][1] for t in f[1]])) * 511), int(np.mean([piece['uvs'][t][0] for t in f[1]]) * 511)]
+          for f in piece['faces']}
+    shirt = set()
+    for faces in islands(piece):
+        if is_shirt(np.median([at[id(f)] for f in faces], 0)):
+            shirt |= {id(f) for f in faces}
+    if not shirt or len(shirt) == len(piece['faces']):
+        sys.exit(f'{folder}: could not tell the shirt from what goes over it')
+    return [id(f) in shirt for f in piece['faces']]
+
+
+def outfits():
+    """Every set of clothes that can be worn together, by letter."""
+    tops = [LETTERS[g] for g in WARDROBE if g.startswith('top') and g != 'top_dungarees']
+    bottoms = [LETTERS[g] for g in WARDROBE if g.startswith('bottom')]
+    return [set(pair) for pair in itertools.product(tops, bottoms)] + [{LETTERS['top_dungarees']}]
+
+
+def under_clothes(body, faces, hides, always):
+    """Which skin shows with which clothes: for each face None (never seen, left out) or a
+    name. 'skin' always shows; 'skin tlj|ps' hides when one of tlj and one of ps are worn."""
+    by_vertex = {}
+    for garment_name, covered in hides.items():
+        for v in covered:
+            by_vertex.setdefault(v, set()).add(LETTERS[garment_name])
+    names = []
+    for vs, _ in faces:
+        clauses = {frozenset(by_vertex.get(v, ())) for v in vs if v not in always}
+        clauses = [c for c in clauses if not any(other < c for other in clauses)]
+        if all(all(c & worn for c in clauses) for worn in outfits()):
+            names.append(None)
+        else:
+            names.append('skin' if frozenset() in clauses else 'skin ' + '|'.join(sorted(''.join(sorted(c)) for c in clauses)))
+    return names
 
 
 def used_only(piece):
@@ -213,33 +254,30 @@ def skin_picture(look, piece, size=1024):
     return Image.fromarray((arr * mask + tone * (1 - mask)).astype('uint8'))
 
 
-def cloth_pictures(folder, piece, options, size=1024):
-    """(colour, bumps) for a garment, dyed if asked. The dye drops any printed logo and trim."""
+def cloth_file(folder, kind):
     path = human.asset('clothes', folder)
-    names = os.listdir(path)
-    find = lambda kind: next((os.path.join(path, n) for n in names if n.endswith(kind + '.png')), None)
-    img, mask = photo(find('diffuse'), size), uv_mask(piece, size)
-    arr = np.asarray(img.convert('RGB'), float)
-    if 'colour' in options:
-        L = light(img)
-        inside = mask[..., 0] > 0
-        usual = np.median(L[inside])
-        folds = L / usual
-        if folder.startswith(('male_casual', 'female_casual')) and options['part'] == 'top':
-            folds = np.where(abs(folds - 1) > 0.22, 1, folds)       # logo and trim, not cloth
-        folds = np.clip(folds, 0.25, 1.6) ** 0.8
-        keep = options.get('photo', 0)
-        arr = arr * keep + (1 - keep) * np.clip(rgb(options['colour']) * folds[..., None], 0, 255)
-    if find('ao'):
-        shade = np.asarray(photo(find('ao'), size).convert('L'), float)[..., None] / 255
-        arr = arr * (0.45 + 0.55 * shade)
-    middle = (arr * mask).sum((0, 1)) / mask.sum()
-    colour = Image.fromarray(np.clip(arr * mask + middle * (1 - mask), 0, 255).astype('uint8'))
+    return next((os.path.join(path, n) for n in sorted(os.listdir(path)) if n.endswith(kind + '.png')), None)
+
+
+NEUTRAL = 0.6          # how bright flat, unshaded cloth is in the exported picture
+
+
+def cloth_pictures(folder, piece, plain, size=512):
+    """(folds, bumps) for a garment: its light and shade as greys, for the game to dye."""
+    img, mask = photo(cloth_file(folder, 'diffuse'), size), uv_mask(piece, size)
+    L, inside = light(img), mask[..., 0] > 0
+    folds = L / np.median(L[inside])
+    if plain:                                          # a printed logo: only its hollows count, not its colours
+        folds = np.ones_like(folds)
+    folds = np.clip(folds, 0.45, 1.45) ** 0.7
+    if cloth_file(folder, 'ao'):
+        folds = folds * (0.5 + 0.5 * np.asarray(photo(cloth_file(folder, 'ao'), size).convert('L'), float) / 255)
+    grey = np.clip(folds * NEUTRAL, 0, 1) * mask[..., 0] + NEUTRAL * (1 - mask[..., 0])
     bumps = None
-    if find('normal'):
-        raw = np.asarray(photo(find('normal'), size).convert('RGB'), float)
+    if cloth_file(folder, 'normal'):
+        raw = np.asarray(photo(cloth_file(folder, 'normal'), size).convert('RGB'), float)
         bumps = Image.fromarray((raw * mask + np.array([128, 128, 255]) * (1 - mask)).astype('uint8'))
-    return colour, bumps
+    return Image.fromarray((grey * 255).astype('uint8')).convert('RGB'), bumps
 
 
 def strands(path, colour, size=1024, depth=0.35, thicker=1.0):
@@ -316,14 +354,18 @@ class Stage:
         mat.use_backface_culling = not two_sided
         return mat
 
-    def mesh(self, name, piece, table, material, keep=1.0):
+    def mesh(self, name, piece, table, materials, keep=1.0, which=None):
+        """`which` says for each face which of the materials it has."""
         me = bpy.data.meshes.new(name)
         me.from_pydata([tuple(v) for v in piece['verts']], [], [f for f, _ in piece['faces']])
         layer = me.uv_layers.new(name='UV')
         uv = [piece['uvs'][t] for _, ts in piece['faces'] for t in ts]
         layer.data.foreach_set('uv', np.array(uv, float).ravel())
         me.shade_smooth()
-        me.materials.append(material)
+        for material in materials if isinstance(materials, list) else [materials]:
+            me.materials.append(material)
+        if which:
+            me.polygons.foreach_set('material_index', which)
         obj = bpy.data.objects.new(name, me)
         bpy.context.scene.collection.objects.link(obj)
         for i, joint in enumerate(NAMES):
@@ -365,30 +407,32 @@ def build(pid):
     stage = Stage(pid, folder)
     body.relax()
 
-    pieces = []                                       # (name, piece, material options)
-    hidden = set()
-    for part_of, part, options in look['wear']:
-        options = dict(options, part=part)
-        piece = garment(body, part_of, part, options)
-        if part_of.startswith('shoes') and any(p == 'bottom' and 'hem' not in o for _, p, o in look['wear']):
-            piece = clipped(piece, (0, 1, 0), body.heads['foot_l'][1] + 0.1)      # socks stay under long trousers
-        hidden |= piece['hides']
-        pieces.append((f'{part_of}-{part}', piece, 'cloth', (part_of, options)))
-    if 'skirt' in look:
-        colour, length = look['skirt']
-        piece = skirt(body, length)
-        hidden |= piece['hides']
-        pieces.append(('skirt', piece, 'plain', colour))
+    pieces, hides = {}, {}
+    for name, usual in WARDROBE.items():
+        source, part, options = look.get('wardrobe', {}).get(name, usual)
+        pieces[name] = (source, garment(body, source, part, options), options)
+        hides[name] = pieces[name][1]['hides']
+    always = hides.pop('shoes')
+    ankle = body.heads['foot_l'][1] + 0.1             # above it are socks, which trousers hide
+    source, shoes, _ = pieces['shoes']
+    socks = clipped(shoes, (0, -1, 0), -ankle)
+    pieces['shoes'] = (source, clipped(shoes, (0, 1, 0), ankle), {})
+    pieces['socks'] = (source, socks, {})
+    flare = skirt(body, pieces['bottom_skirt'][2]['skirt'])
+    hides['bottom_skirt'] |= flare['hides']
     skin = body.body()
-    skin['faces'] = [(v, t) for v, t in skin['faces'] if not all(i in hidden for i in v)]
     lips = inside_mouth(body)
     skin['faces'] = [(v, t) for v, t in skin['faces'] if not all(i in lips for i in v)]
+    shows = under_clothes(body, skin['faces'], hides, always)
+    skin['faces'], shows = [f for f, n in zip(skin['faces'], shows) if n], [n for n in shows if n]
+    bare = trunk(body, skin['faces'])
+    if bare:
+        sys.exit(f'{pid}: {len(bare)} patches of skin between chest and hips are not under every top and bottom')
 
     # Everything posed, then moved to metres, feet on the ground, Blender's axes.
     whole = body.posed(body.verts, body.weights)[body.groups['body']]
     scale = look['height'] / (whole[:, 1].max() - whole[:, 1].min())
-    shoe = next(p for n, p, *_ in pieces if n.startswith('shoes'))
-    ground = body.posed(shoe['verts'], shoe['weights'])[:, 1].min()
+    ground = body.posed(shoes['verts'], shoes['weights'])[:, 1].min()
     place = lambda p: np.stack([p[..., 0], -p[..., 2], p[..., 1] - ground], -1) * scale
 
     joints = {}
@@ -399,24 +443,27 @@ def build(pid):
     joints['torso'] = place(body.joint('spine_01')) * np.array([0, 1, 1])
     stage.armature(joints)
 
-    def add(name, piece, material, keep=1.0):
+    def add(name, piece, material, keep=1.0, which=None):
         piece = used_only(piece)
         table = game_weights(body, piece['weights'])
         piece['verts'] = place(body.posed(piece['verts'], piece['weights']))
-        return stage.mesh(name, piece, table, material, keep)
+        return stage.mesh(name, piece, table, material, keep, which)
 
-    skin_obj = add('skin', skin, stage.material('skin', 0.6, picture=skin_picture(look, skin)))
-    tops = [skin_obj]
-    for name, piece, kind, extra in pieces:
-        if kind == 'cloth':
-            colour, bumps = cloth_pictures(extra[0], piece, extra[1])
-            material = stage.material(name, 0.88, picture=colour, bumps=bumps, two_sided=True)
-        else:
-            material = stage.material(name, 0.9, colour=extra, two_sided=True)
-        tops.append(add(name, piece, material))
+    kinds = sorted(set(shows))
+    first = stage.material(kinds[0], 0.6, picture=skin_picture(look, skin))
+    skin_obj = add('skin', skin, renamed(first, kinds), which=[kinds.index(n) for n in shows])
+    worn = {}
+    for name, (source, piece, options) in pieces.items():
+        folds, bumps = cloth_pictures(source, piece, plain=name in ('top_tee', 'top_long'))
+        under = [True] * len(piece['faces']) if 'skirt' in options else second_cloth(source, piece)
+        names = ['under ' + name] if all(under) else ['cloth ' + name, 'under ' + name] if any(under) else ['cloth ' + name]
+        cloth = renamed(stage.material(names[0], 0.88, picture=folds, bumps=bumps, two_sided=True), names)
+        worn[name] = add(name, piece, cloth, which=[int(u) for u in under] if len(names) > 1 else None)
+    worn['skirt'] = add('skirt', flare, stage.material('cloth bottom_skirt', 0.9, two_sided=True))
     eyes = body.fit('eyes/high-poly')
     add('eyes', eyes, stage.material('eyes', 0.12, cutout=True, picture=photo(
         human.asset('eyes', 'materials', look['eyes'] + '_eye.png'), 256)), keep=0.5)
+    head_parts = [skin_obj]
     for kind, folder_name in (('hair', 'hair'), ('brows', 'eyebrows')):
         style, colour, *cut = look[kind]
         path = human.asset(folder_name, style)
@@ -425,11 +472,10 @@ def build(pid):
         piece = body.fit(f'{folder_name}/{style}')
         if cut:
             piece = clipped(piece, (0, -1, 0), cut[0] - body.verts[body.groups['joint-mouth']][:, 1].mean())
-        add(kind, piece, stage.material(kind, 0.55, picture=img, cutout=True, two_sided=True), keep=min(1, 2200 / len(piece['faces'])))
+        head_parts.append(add(kind, piece, stage.material(kind, 0.55, picture=img, cutout=True, two_sided=True), keep=min(1, 2200 / len(piece['faces']))))
     if 'mustache' in look:
         mustache(stage, body, place, skin_obj, look['mustache'])
-    if 'pendant' in look:
-        pendant(stage, joints, tops, look['pendant'])
+    dress_up(stage, joints, head_parts, [skin_obj, *worn.values()], look['height'])
 
     hand = bpy.data.objects.new('hand', None)         # the ball sits between palm and fingertips
     bpy.context.scene.collection.objects.link(hand)
@@ -445,6 +491,7 @@ def build(pid):
         export_image_format='WEBP', export_image_quality=78, export_force_sampling=True,
         export_optimize_animation_size=True, export_optimize_animation_keep_anim_armature=False)
     shutil.rmtree(folder)
+    pack.pack(path)
     return path
 
 
@@ -466,9 +513,9 @@ def tree_of(objs):
     return BVHTree.FromPolygons(verts, faces)
 
 
-def headed(stage, name, verts, uvs, faces, material, joint='head'):
+def on_head(stage, name, verts, uvs, faces, material):
     table = np.zeros((len(verts), len(NAMES)))
-    table[:, NAMES.index(joint)] = 1
+    table[:, NAMES.index('head')] = 1
     return stage.mesh(name, {'verts': np.array(verts), 'uvs': np.array(uvs), 'faces': faces}, table, material)
 
 
@@ -501,41 +548,55 @@ def mustache(stage, body, place, skin_obj, colour):
                 a = n + j * (across + 1) + i
                 quad = [a, a + across + 1, a + across + 2, a + 1]
                 faces.append((quad, quad))
-    headed(stage, 'mustache', verts, uvs, faces, stage.material('mustache', 0.6, picture=bristles(colour), cutout=True, two_sided=True))
+    on_head(stage, 'mustache', verts, uvs, faces, stage.material('mustache', 0.6, picture=bristles(colour), cutout=True, two_sided=True))
 
 
-def pendant(stage, joints, objs, colour):
-    """A thin chain lying on the chest with a small drop."""
-    tree = tree_of(objs)
-    neck, breast = joints['head'][2] - 0.075, joints['torso'][2] + (joints['head'][2] - joints['torso'][2]) * 0.56
-    path = []
-    for k in np.linspace(-1, 1, 25):
-        x, z = 0.062 * k, breast + (neck - breast) * abs(k) ** 1.25
-        hit, normal, *_ = tree.ray_cast(Vector((x, -1, z)), Vector((0, 1, 0)))
-        if hit:                                       # past the side of the neck there is nothing to lie on
-            path.append(hit + normal * 0.0035)
-    verts, faces = [], []
-    for p in path:
-        for a in range(3):
-            verts.append((p.x, p.y + 0.0016 * math.cos(a * 2.094), p.z + 0.0016 * math.sin(a * 2.094)))
-    for i in range(len(path) - 1):
-        for a in range(3):
-            q = [i * 3 + a, i * 3 + (a + 1) % 3, i * 3 + 3 + (a + 1) % 3, i * 3 + 3 + a]
-            faces.append((q, q))
-    drop, n = path[len(path) // 2] + Vector((0, -0.003, -0.011)), len(verts)
-    rings = 6
-    for i in range(rings + 1):
-        for a in range(8):
-            t = math.pi * i / rings
-            r = 0.0085 * math.sin(t)
-            verts.append((drop.x + r * math.cos(a * math.pi / 4), drop.y + 0.5 * r * math.sin(a * math.pi / 4), drop.z + 0.012 * math.cos(t)))
-    for i in range(rings):
-        for a in range(8):
-            q = [n + i * 8 + a, n + i * 8 + (a + 1) % 8, n + i * 8 + 8 + (a + 1) % 8, n + i * 8 + 8 + a]
-            faces.append((q, q))
-    mat = stage.material('pendant', 0.25, colour=colour, two_sided=True)
-    mat.node_tree.nodes['Principled BSDF'].inputs['Metallic'].default_value = 0.6
-    headed(stage, 'pendant', verts, [(0, 0)] * len(verts), faces, mat, 'torso')
+def renamed(material, names):
+    """The same material under several names, so the game can tell the parts apart."""
+    out = [material] + [material.copy() for _ in names[1:]]
+    for mat, name in zip(out, names):
+        mat.name = name
+    return out
+
+
+def trunk(body, faces):
+    """The faces that lie on the trunk, between the hips and the collar."""
+    low, high = body.heads['thigh_l'][1] - 0.2, body.heads['spine_03'][1] + 0.6
+    arms = [i for i, b in enumerate(body.order) if b.startswith(('upperarm', 'lowerarm', 'hand', 'thumb', 'index', 'middle', 'ring', 'pinky'))]
+    on_arm = body.weights[:, arms].sum(1)
+    out = []
+    for vs, ts in faces:
+        middle = body.verts[vs].mean(0)
+        if low < middle[1] < high and on_arm[vs].mean() < 0.3 and abs(middle[0]) < abs(body.heads['upperarm_l'][0]):
+            out.append((vs, ts))
+    return out
+
+
+def dress_up(stage, joints, head_parts, clothes, height):
+    """Everything in costume.py, made to this person's measure. All of it shares one little
+    picture of flat colours, 8 pixels to a colour."""
+    palette = [costume.MAIN, costume.DARK]
+    head_tree, trunk_tree = tree_of(head_parts), tree_of(clothes)
+    made = {}
+    for name, make in costume.THINGS.items():
+        trim = costume.Trim(palette)
+        make(costume.Worn(trim, joints, head_tree, trunk_tree, height))
+        made[name] = trim
+    img = Image.new('RGB', (64, 64))
+    draw = ImageDraw.Draw(img)
+    if len(palette) > 64:
+        sys.exit(f'{len(palette)} colours of trimmings, room for 64')
+    for i, colour in enumerate(palette):
+        x, y = i % 8 * 8, i // 8 * 8
+        draw.rectangle([x, y, x + 7, y + 7], fill={costume.MAIN: '#ff00ff', costume.DARK: '#800080'}.get(colour, colour))
+    names = ['trim ' + n for n in made]
+    materials = dict(zip(made, renamed(stage.material(names[0], 0.55, picture=img, two_sided=True), names)))
+    for name, trim in made.items():
+        table = np.zeros((len(trim.verts), len(NAMES)))
+        table[np.arange(len(trim.verts)), [NAMES.index(j) for j in trim.joints]] = 1
+        uvs = np.array([((i % 8 + 0.5) / 8, 1 - (i // 8 + 0.5) / 8) for i in range(len(palette))])
+        faces = [(vs, [ink] * len(vs)) for vs, ink in trim.faces]
+        stage.mesh(name, {'verts': np.array(trim.verts), 'uvs': uvs, 'faces': faces}, table, materials[name])
 
 
 def main():

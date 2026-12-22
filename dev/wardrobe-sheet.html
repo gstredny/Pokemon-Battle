@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Wardrobe sheet</title>
+<style>html,body{margin:0;height:100%;overflow:hidden;background:#33415c}</style></head><body>
+<script src="../wardrobe.js"></script>
+<script type="module">
+  // People in clothes, side by side: ?looks=[["georgie",{"hat":{"cut":"crown"}},0.35],...]&clip=Throw&t=0.3
+  // Each look is who, what differs from what they start in, and how far they are turned.
+  // Without looks: everybody as they start, front and back.
+  import * as THREE from '../vendor/three.min.js';
+  import { GLTFLoader } from '../vendor/GLTFLoader.min.js';
+  import { halfJoints } from '../half-joints.js';
+  import { wear } from '../dressing-room.js';
+  window.errors = [];
+  addEventListener('error', e => window.errors.push(String(e.message)));
+  addEventListener('unhandledrejection', e => window.errors.push(String(e.reason)));
+  const q = new URLSearchParams(location.search), W = window.Wardrobe, people = Object.keys(W.STARTING);
+  const looks = JSON.parse(q.get('looks') || 'null') || [...people.map(id => [id, {}, 0.35]), ...people.map(id => [id, {}, Math.PI + 0.35])];
+  const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+  renderer.setPixelRatio(devicePixelRatio); renderer.setSize(innerWidth, innerHeight); renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  document.body.appendChild(renderer.domElement);
+  renderer.setScissorTest(true);
+  const rows = +q.get('rows') || (looks.length > 6 ? 2 : 1), cols = Math.ceil(looks.length / rows), w = innerWidth / cols, h = innerHeight / rows;
+  await Promise.all(looks.map(async ([id, change, turn], i) => {
+    const gltf = await new Promise((ok, no) => new GLTFLoader().load(`../models/trainers/${id}.glb`, ok, undefined, no));
+    const scene = new THREE.Scene(), model = gltf.scene, bend = halfJoints(model);
+    scene.background = new THREE.Color('#5b7196');
+    scene.add(new THREE.HemisphereLight('#e8efff', '#8a7f78', 1.7), model);
+    const sun = new THREE.DirectionalLight('#fff4e0', 2.8); sun.position.set(3, 5, 5); scene.add(sun);
+    const start = W.STARTING[id], outfit = Object.fromEntries(Object.keys(start).map(k => [k, { ...start[k], ...change[k] }]));
+    wear(model, outfit);
+    model.traverse(o => { o.frustumCulled = false; });
+    const tall = model.getObjectByName('head').getWorldPosition(new THREE.Vector3()).y / 0.86;
+    if (q.get('clip')) {
+      const mixer = new THREE.AnimationMixer(model);
+      mixer.clipAction(THREE.AnimationClip.findByName(gltf.animations, q.get('clip'))).play();
+      mixer.setTime(+q.get('t') || 0);
+    }
+    bend();
+    model.rotation.y = turn ?? 0.35;
+    const camera = new THREE.PerspectiveCamera(30, w / h, 0.1, 50), near = +q.get('near') || 2.75, at = +q.get('at') || 0.57;
+    camera.position.set(0, tall * (at + 0.05), tall * near); camera.lookAt(0, tall * at, 0);
+    const box = [(i % cols) * w, innerHeight - (Math.floor(i / cols) + 1) * h, w, h];
+    renderer.setViewport(...box); renderer.setScissor(...box); renderer.render(scene, camera);
+    window.triangles = Math.max(window.triangles || 0, renderer.info.render.triangles);
+  }));
+  window.done = true;
+</script></body></html>

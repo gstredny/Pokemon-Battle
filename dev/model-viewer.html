@@ -12,6 +12,7 @@
   import * as THREE from '../vendor/three.min.js';
   import { GLTFLoader } from '../vendor/GLTFLoader.min.js';
   import { halfJoints } from '../half-joints.js';
+  import { wear } from '../dressing-room.js';   // the family, in what they start out in
   window.errors = [];
   const fail = msg => { window.errors.push(msg); document.getElementById('err').textContent += msg + '\n'; };
   window.addEventListener('error', e => fail(String(e.message)));
@@ -42,7 +43,11 @@
   if (url) new GLTFLoader().load(url, gltf => {
     model = gltf.scene;
     model.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
-    const box = new THREE.Box3().setFromObject(model);
+    const id = url.split('/').pop().replace('.glb', '');
+    if (window.Wardrobe.has(id)) wear(model, window.Wardrobe.STARTING[id]);
+    const box = new THREE.Box3();
+    model.updateMatrixWorld(true);
+    model.traverse(o => { if (o.isMesh && o.visible) box.expandByObject(o); });
     const size = box.getSize(new THREE.Vector3()), center = box.getCenter(new THREE.Vector3());
     // Stand it on the ground, centred, and frame it.
     model.position.sub(center).setY(-box.min.y);

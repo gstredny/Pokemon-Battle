@@ -133,6 +133,7 @@
       }
     }, 10000);
   </script>
+  <script src="wardrobe.js"></script>
   <script src="card-rules.js"></script>
   <script src="kid-monsters.js"></script>
   <script src="pokedex.js"></script>
@@ -833,13 +834,13 @@ const sideInsets = () => {
   probe.remove();
   return px;
 };
-const Battle3DStage = ({ arena, trainers, onReady, onError }) => {
+const Battle3DStage = ({ arena, trainers, outfits, onReady, onError }) => {
   const ref = useRef(null);
   const [ready, setReady] = useState(false);
   useEffect(() => {
     let scene = null, tooLong;
     try {
-      scene = window.Battle3D.create({ container: ref.current, arena, trainers, insets: sideInsets });
+      scene = window.Battle3D.create({ container: ref.current, arena, trainers, outfits, insets: sideInsets });
       scene.onError = onError;
       onReady(scene);
       // A place takes a while to download the first time: its picture stands in.
@@ -855,6 +856,103 @@ const Battle3DStage = ({ arena, trainers, onReady, onError }) => {
     <div style={{ position: 'absolute', inset: 0, overflow: 'hidden', background: `url(arenas/thumbs/${arena}.jpg) center / cover` }}>
       <div ref={ref} style={{ position: 'absolute', inset: 0 }} />
       {!ready && <div style={{ position: 'absolute', left: '50%', top: '45%', transform: 'translate(-50%, -50%)', padding: '8px 16px', borderRadius: '12px', background: 'rgba(0,0,0,0.65)', color: 'white', fontSize: '16px', fontWeight: 'bold', whiteSpace: 'nowrap' }}>Getting the battlefield ready...</div>}
+    </div>
+  );
+};
+
+// A trainer as they look now: the family wear what was last picked for them on this phone.
+const dressed = trainer => {
+  if (!Wardrobe.has(trainer.id)) return trainer;
+  const { outfit, picture } = Wardrobe.saved(trainer.id);
+  return { ...trainer, outfit, img: picture || trainer.img };
+};
+const faceStyle = (trainer, size) => ({ width: `${size}px`, height: `${size}px`, imageRendering: trainer.outfit ? 'auto' : 'pixelated' });
+
+// Where one of the family picks their clothes: them on the left (drag to turn),
+// the clothes on the right. Every tap goes straight onto them.
+const DressingRoom = ({ trainer, onDone, onBack }) => {
+  const box = useRef(null);
+  const room = useRef(null);
+  const [outfit, setOutfit] = useState(trainer.outfit);
+  const [tab, setTab] = useState('top');
+  const [state, setState] = useState('loading');             // loading, ready or failed
+  useEffect(() => {
+    let left = false;
+    (async () => {
+      try {
+        if (!(await window.loadBattle3D()) || !can3D()) throw new Error('no 3D here');
+        const made = left ? null : await window.openDressingRoom(box.current, trainer.id, trainer.outfit);
+        if (left) { made?.dispose(); return; }
+        room.current = made;
+        setState('ready');
+      } catch (err) {
+        console.warn('The dressing room did not open:', err);
+        if (!left) setState('failed');
+      }
+    })();
+    return () => { left = true; room.current?.dispose(); room.current = null; };
+  }, []);
+  const put = next => { Sounds.play('tap'); setOutfit(next); room.current?.wear(next); };
+  const slot = Wardrobe.SLOTS.find(s => s.id === tab);
+  const worn = outfit[tab];
+  const covering = Wardrobe.SLOTS.find(s => s.cuts.some(c => c.covers === tab && outfit[s.id].cut === c.id));   // dungarees have legs of their own
+  const pick = change => put({
+    ...outfit, [tab]: { ...worn, ...change },
+    ...(covering && { [covering.id]: { ...outfit[covering.id], cut: covering.cuts[0].id } }),
+  });
+  const cut = covering ? null : slot.cuts.find(c => c.id === worn.cut);
+  const row = { display: 'flex', gap: '5px' };
+  const chip = on => ({
+    flex: '1 1 0', minWidth: 0, padding: '3px 1px', borderRadius: '9px', color: 'white', fontSize: '10px', fontWeight: 'bold', cursor: 'pointer', overflow: 'hidden',
+    background: on ? 'linear-gradient(180deg, #4b5aa8, #333f7d)' : 'rgba(45,45,68,0.92)', border: `2px solid ${on ? '#FFD700' : '#555'}`,
+  });
+  const icon = { display: 'block', fontSize: '20px', lineHeight: '24px' };
+  const wide = colour => ({ flex: '1 1 0', padding: '9px 4px', fontSize: '15px', fontWeight: 'bold', color: 'white', borderRadius: '10px', cursor: 'pointer', background: colour, border: '2px solid rgba(255,255,255,0.45)' });
+  return (
+    <div data-dressing={state} style={{ height: 'var(--vh, 100vh)', position: 'relative', fontFamily: "'Segoe UI', sans-serif", display: 'flex' }}>
+      <AnimatedBackground />
+      <BackButton onClick={onBack} />
+      <div ref={box} style={{ position: 'relative', zIndex: 1, flex: '0 0 36%', minWidth: 0, overflow: 'hidden' }} />
+      {state !== 'ready' && (
+        <div style={{ position: 'absolute', zIndex: 2, left: '18%', top: '50%', transform: 'translate(-50%, -50%)', color: 'white', fontWeight: 'bold', fontSize: '14px', textAlign: 'center', width: '30%' }}>
+          {state === 'loading' ? 'Getting dressed...' : 'The clothes did not load. Check the internet and try again.'}
+        </div>
+      )}
+      <div style={{ position: 'relative', zIndex: 1, flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: '7px', padding: '8px 10px 8px 0' }}>
+        <div style={{ ...row, marginRight: '96px' }}>
+          {Wardrobe.SLOTS.map(s => (
+            <button key={s.id} data-slot={s.id} onClick={() => { Sounds.play('tap'); setTab(s.id); room.current?.face(s.id === 'back'); }} style={chip(s.id === tab)}><span style={icon}>{s.icon}</span>{s.name}</button>
+          ))}
+        </div>
+        <div style={row}>
+          {slot.cuts.length > 1 && slot.cuts.map(c => (
+            <button key={c.id} data-cut={c.id} onClick={() => pick({ cut: c.id })} style={{ ...chip(c === cut), whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}><span style={icon}>{c.icon}</span>{c.name}</button>
+          ))}
+        </div>
+        {slot.prints && !covering && (
+          <div style={row}>
+            {Wardrobe.PRINTS.map(p => (
+              <button key={p.id} data-print={p.id} title={p.name} onClick={() => pick({ print: p.id })} style={chip(worn.print === p.id)}><span style={icon}>{p.icon}</span></button>
+            ))}
+          </div>
+        )}
+        {cut && cut.id !== 'none' && !cut.fixed && (
+          <div style={row}>
+            {Object.entries(Wardrobe.COLOURS).map(([name, hex]) => (
+              <button key={name} data-colour={name} title={name} onClick={() => pick({ colour: name })} style={{
+                flex: '1 1 0', height: '32px', padding: 0, borderRadius: '9px', background: hex, cursor: 'pointer',
+                border: `3px solid ${worn.colour === name ? '#FFD700' : 'rgba(255,255,255,0.35)'}`, transform: worn.colour === name ? 'scale(1.08)' : 'none',
+              }} />
+            ))}
+          </div>
+        )}
+        <div style={{ ...row, marginTop: '4px' }}>
+          <button onClick={() => put(Wardrobe.surprise())} style={wide('linear-gradient(180deg, #8a4fd8, #5b2ea6)')}>🎲 Surprise!</button>
+          <button onClick={() => put(Wardrobe.STARTING[trainer.id])} style={wide('linear-gradient(180deg, #607D8B, #37474F)')}>↺ Start over</button>
+          <button disabled={state !== 'ready'} onClick={() => { Sounds.play('tap'); Wardrobe.save(trainer.id, outfit, room.current.picture()); onDone(outfit); }}
+            style={{ ...wide('linear-gradient(180deg, #4CAF50, #2E7D32)'), opacity: state === 'ready' ? 1 : 0.4 }}>✓ Wear it!</button>
+        </div>
+      </div>
     </div>
   );
 };
@@ -903,6 +1001,7 @@ function PokemonBattle() {
   const [browsing, setBrowsing] = useState(null); // the Pokemon being looked at on the pick screen
   const [trainer1, setTrainer1] = useState(null);
   const [trainer2, setTrainer2] = useState(null);
+  const [dressing, setDressing] = useState(null);          // whoever is in the dressing room
   const [player1Team, setPlayer1Team] = useState([]);
   const [player2Team, setPlayer2Team] = useState([]);
   const [player1Active, setPlayer1Active] = useState(0);
@@ -1236,6 +1335,10 @@ function PokemonBattle() {
     const selectedTrainer = phase === 'trainer1' ? trainer1 : trainer2;
     const setTrainer = phase === 'trainer1' ? setTrainer1 : setTrainer2;
     const otherTrainer = phase === 'trainer1' ? null : trainer1;
+    if (dressing) {
+      return <DressingRoom trainer={dressing} onBack={() => { Sounds.play('tap'); setDressing(null); }}
+        onDone={outfit => { setTrainer({ ...dressed(dressing), outfit }); setDressing(null); }} />;
+    }
     
     return (
       <div style={{ height: 'var(--vh, 100vh)', position: 'relative', fontFamily: "'Segoe UI', sans-serif", display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
@@ -1245,7 +1348,7 @@ function PokemonBattle() {
           <h2 style={{ color: currentPlayer === 1 ? '#FF6B6B' : '#4ECDC4', fontSize: '20px', margin: '0 0 10px 0' }}>Player {currentPlayer}: Choose Your Trainer!</h2>
           
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: '6px', maxWidth: 'min(600px, 100% - 200px)', margin: '0 auto' }}>
-            {TRAINERS.map(trainer => {
+            {TRAINERS.map(dressed).map(trainer => {
               const isSelected = selectedTrainer?.id === trainer.id;
               const isDisabled = otherTrainer?.id === trainer.id;
               return (
@@ -1259,13 +1362,20 @@ function PokemonBattle() {
                   boxShadow: isSelected ? `0 0 12px ${trainer.color}` : 'none',
                   transition: 'all 0.2s'
                 }}>
-                  <img src={trainer.img} alt={trainer.name} style={{ width: '48px', height: '48px', imageRendering: 'pixelated' }} />
+                  <img src={trainer.img} alt={trainer.name} style={faceStyle(trainer, 48)} />
                   <div style={{ color: 'white', fontWeight: 'bold', fontSize: '11px' }}>{trainer.name}</div>
                 </div>
               );
             })}
           </div>
           
+          {selectedTrainer?.outfit && (
+            <button onClick={() => { Sounds.play('tap'); setDressing(selectedTrainer); }} style={{
+              marginTop: '10px', marginRight: '10px', padding: '10px 22px', fontSize: '16px', fontWeight: 'bold',
+              background: 'linear-gradient(180deg, #ff7ac0 0%, #b8327f 100%)', color: 'white',
+              border: '2px solid #ffc2e2', borderRadius: '10px', cursor: 'pointer'
+            }}>👕 Dress up!</button>
+          )}
           {selectedTrainer && (
             <button onClick={() => { Sounds.play('tap'); setPhase(phase === 'trainer1' ? 'trainer2' : 'draft'); }} style={{ 
               marginTop: '10px', padding: '10px 30px', fontSize: '16px', fontWeight: 'bold',
@@ -1290,7 +1400,7 @@ function PokemonBattle() {
     // One trainer's three slots; it glows while it is that trainer's turn.
     const teamSlots = (trainer, team, active) => (
       <div style={{ display: 'flex', alignItems: 'center', gap: '6px', background: `${trainer.color}33`, padding: '5px 8px', borderRadius: '8px', border: `2px solid ${active ? '#FFD700' : trainer.color}`, boxShadow: active ? `0 0 14px ${trainer.color}` : 'none', transform: active ? 'scale(1.08)' : 'scale(1)', opacity: active || draftDone ? 1 : 0.55, transition: 'all 0.2s' }}>
-        <img src={trainer.img} alt={trainer.name} style={{ width: '26px', height: '26px', imageRendering: 'pixelated' }} />
+        <img src={trainer.img} alt={trainer.name} style={faceStyle(trainer, 26)} />
         <div style={{ display: 'flex', gap: '3px' }}>
           {[0, 1, 2].map(i => {
             const p = team[i];
@@ -1407,7 +1517,7 @@ function PokemonBattle() {
         {screenFlash && <ScreenFlash color={screenFlash} />}
         {whosNext}
         <div style={{ position: 'absolute', inset: 0 }}>
-          <Battle3DStage arena={scene.id} trainers={[trainer1.id, trainer2.id]} onReady={setScene3d} onError={() => { setScene3d(null); setUse3D(false); }} />
+          <Battle3DStage arena={scene.id} trainers={[trainer1.id, trainer2.id]} outfits={[trainer1.outfit, trainer2.outfit]} onReady={setScene3d} onError={() => { setScene3d(null); setUse3D(false); }} />
           {floatingTexts.map(ft => <FloatingText key={ft.id} text={ft.text} color={ft.color} large={ft.large} x={ft.x} y={ft.y} />)}
         </div>
         {column(1, 'left')}
@@ -1430,7 +1540,7 @@ function PokemonBattle() {
           <div style={{ width: `${SIDE_WIDTH}px`, flexShrink: 0 }}>{moves}</div>
           <div style={{ flex: 1, minWidth: 0, textAlign: 'center' }}>
             <div style={{ fontSize: '15px', fontWeight: 'bold', marginBottom: '2px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px' }}>
-              <img src={trainer.img} alt={trainer.name} style={{ width: '18px', height: '18px', imageRendering: 'pixelated' }} />
+              <img src={trainer.img} alt={trainer.name} style={faceStyle(trainer, 18)} />
               <span style={{ color: trainer.color, textShadow: '0 1px 2px #000' }}>{trainer.name}</span>
             </div>
             <TeamIndicator team={side.team} hpArray={side.hp} activeIndex={active} statuses={side.statuses} canSwitch={canSwitch} onSwitch={handleSwitch} />

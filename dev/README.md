@@ -33,6 +33,7 @@ PLACE='Frozen Peak' node dev/play-check.mjs   # in another place
 node dev/battle-edge-check.cjs   # the battle screen's own code, without a browser
 node dev/trouble-check.mjs       # a dropped picture, a slow place, lost 3D graphics, offline saving cut short
 node dev/screen-check.mjs        # both players' moves on show at real phone sizes, names fit, Pokemon stand still until they attack
+node dev/dress-check.mjs         # the dressing room: everything can be picked, shows, is kept, and is worn in the battle
 node dev/sound-check.mjs         # listens: every moment has its sound, none computer-made, silent while it waits (needs ffmpeg)
 ```
 
@@ -219,8 +220,19 @@ real human body with photographed skin, cloth and hair (all CC0):
 blender -b -P dev/blender/build_person.py -- george lauren
 ```
 
-Their looks live in `dev/blender/people.py`. They have the same joints and clips,
-plus a half-turned joint at every bend that `half-joints.js` drives.
+Their bodies, faces and hair live in `dev/blender/people.py`. They have the same
+joints and clips, plus a half-turned joint at every bend that `half-joints.js` drives.
+
+Each model carries the whole wardrobe: the garments in `WARDROBE` (`people.py`) and
+the hats, scarves and capes in `dev/blender/costume.py`. Cloth is only light and
+shade; `dressing-room.js` shows the pieces that were picked, hides the skin under
+them and draws the colours and prints. `wardrobe.js` holds the choices and what
+each person starts in. To add a hat: a function and a name in `costume.py`, a
+line in `wardrobe.js`, then rebuild all five. To add a print: a line in
+`wardrobe.js` and an `uPrint` in `dressing-room.js`.
+
+`dev/wardrobe-sheet.html` shows everybody front and back; `?looks=[["dora",{"hat":{"cut":"crown"}},0.35]]`
+shows anything else, and `&clip=Throw&t=0.3` how it moves.
 
 The show trainers keep their own models. `trainer-cloth.js` gives those cloth
 folds, skin and strands of hair as they are drawn.

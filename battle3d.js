@@ -15,6 +15,7 @@ import { Particles } from './particles.js';
 import { Glow } from './glow.js';
 import { halfJoints } from './half-joints.js';
 import { dressTrainer } from './trainer-cloth.js';
+import { dressingRoom, wear } from './dressing-room.js';
 import { burst, dust, ring, trail } from './effect-kit.js';
 import { ailment, dizzy, impact, LOOKS, moveStyle, SHAKE, travel } from './move-effects.js';
 import volcano from './arenas/volcano.js';
@@ -819,8 +820,19 @@ const THROW = {
 
 const ORDER = 1.05, WINCE = 0.45;   // seconds
 
+// The colours of an outfit (wardrobe.js), for the figure that stands in while the model loads.
+function plainly({ top, bottom, shoes, neck, back }) {
+  const colour = worn => window.Wardrobe.COLOURS[worn.colour];
+  return {
+    shirt: colour(top), sleeves: colour(top), pants: colour(top.cut === 'dungarees' ? top : bottom), shoes: colour(shoes),
+    ...(neck.cut === 'scarf' && { scarf: colour(neck) }), ...(back.cut === 'cape' && { cape: colour(back), capeInner: colour(back) }),
+  };
+}
+
 class Trainer {
-  constructor(look, seed) {
+  constructor(look, seed, outfit) {
+    if (outfit) look = { ...look, ...plainly(outfit) };
+    this.outfit = outfit;
     const built = buildTrainer(look);
     this.look = look;
     this.root = built.root;
@@ -866,6 +878,7 @@ class Trainer {
     });
     this.bend = halfJoints(model);
     dressTrainer(model, this.look);
+    if (this.outfit) wear(model, this.outfit);
     const old = [...this.root.children];
     this.root.clear();
     old.forEach(o => o.traverse(m => { m.geometry?.dispose(); m.material?.dispose(); }));
@@ -1195,7 +1208,7 @@ const EXPOSURE = 1.05;
 class BattleScene {
   // insets: how many pixels each player's buttons cover at the left and right
   // edges when sideways. Asked again each time the phone turns.
-  constructor({ container, arena, trainers, seed = 1, insets = () => [0, 0] }) {
+  constructor({ container, arena, trainers, outfits = [], seed = 1, insets = () => [0, 0] }) {
     if (!ARENAS[arena]) throw new Error(`Unknown arena "${arena}"`);
     this.container = container;
     this.insets = insets;
@@ -1280,7 +1293,7 @@ class BattleScene {
     this.trainers = {};
     [1, 2].forEach(side => {
       const id = TRAINER_LOOKS[trainers[side - 1]] ? trainers[side - 1] : 'ash';
-      const trainer = new Trainer(TRAINER_LOOKS[id], side * 2.3);
+      const trainer = new Trainer(TRAINER_LOOKS[id], side * 2.3, window.Wardrobe.has(id) ? outfits[side - 1] || window.Wardrobe.STARTING[id] : null);
       trainer.loadModel(new URL(`models/trainers/${id}.glb`, import.meta.url).href);
       this.scene.add(trainer.root);
       this.trainers[side] = trainer;
@@ -1888,6 +1901,7 @@ class BattleScene {
   }
 }
 
+window.openDressingRoom = dressingRoom;
 window.Battle3D = {
   get ARENAS() { return listArenas(); },
   registerArena,
