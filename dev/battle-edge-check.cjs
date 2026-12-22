@@ -45,7 +45,7 @@ function battle(us, them, { turn = 1, roll = 0.5, scene3d = null } = {}) {
   const rules = { ...BattleRules, takeTurn: options => BattleRules.takeTurn({ ...options, random: () => roll }), goesFirst: (a, b) => BattleRules.goesFirst(a, b, () => 0.5) };
   const context = vm.createContext({
     React, window, Math: math, Date, console: { ...console, error: e => errors.push(e) }, Promise,
-    KID_CARDS: [], POKEDEX, BattleRules: rules, Music: { muted: true }, Sounds: { play: () => false },
+    KID_CARDS: [], POKEDEX, BattleRules: rules, Music: { muted: true }, Sounds: new Proxy({}, { get: () => () => {} }),
     document: { getElementById: () => ({}) },
     ReactDOM: { createRoot: () => ({ render() {} }) },
     setTimeout: (fn, delay) => { timers.push({ at: now + delay, fn }); },

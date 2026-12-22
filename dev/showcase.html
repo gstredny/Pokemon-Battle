@@ -73,12 +73,10 @@
   }));
   TYPES.forEach(([type, icon]) => button('moves', `<span class="big">${icon}</span>${type[0].toUpperCase() + type.slice(1)}`, () => {
     note(`${mine.name} uses a ${type} move!`);
-    Sounds.play('move-' + type);
-    scene.attack(1, type);
-    setTimeout(() => { scene.hit(2); Sounds.play('hit'); }, 600);
+    scene.attack(1, type).then(() => { scene.hit(2); Sounds.hit(); });
   }));
-  button('moves', '<span class="big">💨</span>Dodge', () => { note(`${theirs.name} dodges!`); Sounds.play('move-electric'); scene.attack(1, 'electric', 'attack', 'dodge'); });
-  button('moves', '<span class="big">🙈</span>Miss', () => { note('It missed!'); Sounds.play('move-fire'); scene.attack(1, 'fire', 'attack', 'miss'); });
+  button('moves', '<span class="big">💨</span>Dodge', () => { note(`${theirs.name} dodges!`); scene.attack(1, 'electric', 'attack', 'dodge').then(() => Sounds.play('miss')); });
+  button('moves', '<span class="big">🙈</span>Miss', () => { note('It missed!'); scene.attack(1, 'fire', 'attack', 'miss').then(() => Sounds.play('miss')); });
   button('props', '<span class="big">🔴</span>Throw a ball', async () => { note(`Go, ${theirs.name}!`); await scene.recall(2); scene.sendOut(2, theirs); });
   button('props', '<span class="big">⚫</span>Team stand', () => {
     const i = alive.indexOf(true);
@@ -86,7 +84,7 @@
     scene.team(1, alive);
     note(alive.includes(false) ? 'A fainted Pokemon\'s ball goes dark' : 'All three ready again');
   });
-  button('props', '<img src="../trophy.png" alt="">Trophy', () => { note('Georgie wins the trophy!'); Sounds.play('cheer', { volume: 0.5 }); scene.faint(2); setTimeout(() => scene.award(1), 1200); });
+  button('props', '<img src="../trophy.png" alt="">Trophy', () => { note('Georgie wins the trophy!'); Sounds.play('cheer'); scene.faint(2); setTimeout(() => scene.award(1), 1200); });
   button('props', '<span class="big">😵</span>Faint', () => { note(`${theirs.name} fainted`); Sounds.play('faint'); scene.faint(2); setTimeout(() => scene.sendOut(2, theirs), 2600); });
   button('props', '<span class="big">📣</span>Crowd', async () => {
     if (place !== 'city') { place = 'city'; await build(); }
@@ -110,7 +108,6 @@
   $('tap').onclick = () => {
     Music.context();   // phones allow sound only after a tap
     Sounds.warm();
-    TYPES.forEach(([type]) => Sounds.load('move-' + type));
     $('tap').remove();
   };
   const start = () => build().catch(err => { window.errors.push(err.message); note('Could not load: ' + err.message); });

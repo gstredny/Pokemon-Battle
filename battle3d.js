@@ -1256,6 +1256,7 @@ class BattleScene {
     };
     this.scene.userData.fighters = {};   // the Stadium's big screen shows them
     const rng = mulberry32(seed * 7919 + arena.length);
+    window.Sounds?.load(`place-${arena}`);   // sounds.js, when the game loaded it
     this.arena = ARENAS[arena].build(this.scene, rng);
     // Photo arenas load for a moment and hand back a `ready` promise: keep the
     // battlefield hidden, and hold the intro and every queued action, until it
@@ -1265,7 +1266,7 @@ class BattleScene {
     this.ready = Promise.resolve(this.arena.ready).then(() => {
       if (this.disposed) return;
       canvas.style.opacity = '1';
-      this.stopPlaceSound = window.Sounds?.loop(`place-${arena}`, 0.35);   // waves, birds, city...
+      window.Sounds?.play(`place-${arena}`, { volume: 0.6, late: 2 });   // waves, birds, city... heard once, then quiet
       this.timeline.tween(2.4, k => { this.introK = k; }, easeOutCubic);
     }, err => {
       this.failed = true;
@@ -1518,7 +1519,7 @@ class BattleScene {
       trainer.startThrow();
       await this.timeline.wait(THROW_RELEASE);
       if (this.disposed) return;
-      window.Sounds?.play('throw');   // sounds.js, when the game loaded it
+      window.Sounds?.play('throw');
 
       // Hand the ball over to world space at the point of release.
       const start = new THREE.Vector3();
@@ -1547,6 +1548,7 @@ class BattleScene {
       await this.timeline.tween(0.16, k => { lid.rotation.x = -k * 2.1; });
       if (this.disposed) return;
       window.Sounds?.play('ball-open');
+      this.timeline.wait(0.25).then(() => window.Sounds?.cry(pokemon));
       this.flash(ball.position, '#ffffff', 4, 0.6);
       this.particles(ball.position, '#fff7c2', 46, 3.5, 0.8, 5);
       burst(this.fx, ball.position, { color: '#ffffff', end: '#ffd86b', count: 26, speed: 7, up: 0.8, life: 0.4, size: 0.4, grow: 0.2, cell: 'spark', spin: 6 });
@@ -1575,6 +1577,7 @@ class BattleScene {
     return this.enqueue(side, async () => {
       const actor = this.actors[side];
       if (!actor.visible) return;
+      window.Sounds?.play('recall');
       this.flash(actor.pos, '#ff4d4d', 1.5, 0.5);
       await this.timeline.tween(0.45, k => {
         actor.filter = `brightness(${1 + k * 3}) sepia(1) saturate(${1 + k * 25}) hue-rotate(-35deg)`;
@@ -1644,6 +1647,7 @@ class BattleScene {
         actor.yaw = turn * 0.18 * k;
       }, easeOutCubic);
       actor.squash = 1;
+      window.Sounds?.leave(type, style);
 
       if (style === 'dash') {
         await this.dash(actor, type, dir, wide, home, foe, power, result, other);
@@ -1692,6 +1696,7 @@ class BattleScene {
   // Contact: everything holds for a heartbeat, then the blow goes through.
   land(type, at, power, style, big) {
     this.lastHit = { type, power };
+    window.Sounds?.land(type, style);
     this.flash(at, (LOOKS[type] || LOOKS.normal).main, ({ rock: 0.3, ground: 0.3, water: 0.5 }[type] ?? 1) * (2 + power * 1.5), 0.45);
     impact(this.fx, type, at, { power, style, big });
     this.fx.shake((SHAKE[type] ?? 1) * (0.7 + power * 0.45));
@@ -1860,7 +1865,6 @@ class BattleScene {
 
   dispose() {
     this.disposed = true;
-    this.stopPlaceSound?.();
     cancelAnimationFrame(this.raf);
     window.removeEventListener('resize', this.onResize);
     this.resizeObserver?.disconnect();

@@ -32,6 +32,7 @@ node dev/play-check.mjs --no3d   # the same on a phone without 3D: must fall bac
 PLACE='Frozen Peak' node dev/play-check.mjs   # in another place
 node dev/battle-edge-check.cjs   # the battle screen's own code, without a browser
 node dev/trouble-check.mjs       # a dropped picture, a slow place, lost 3D graphics, offline saving cut short
+node dev/sound-check.mjs         # listens: every moment has its sound, none computer-made, silent while it waits (needs ffmpeg)
 ```
 
 It fails naming the step that broke or any error the page logged, and leaves

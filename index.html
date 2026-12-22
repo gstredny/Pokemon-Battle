@@ -214,7 +214,7 @@ const STATUS_DATA = {
   frozen: { icon: '🧊', color: '#51C4D3', name: 'FROZEN' },
 };
 
-// Pokemon with cry types for hurt sounds
+// Every Pokemon; `cry` is the voice it has (sounds.js)
 const POKEMON = [
   // Monsters the kids drew, first so they are easy to find
   ...KID_CARDS.map((card, i) => monsterFromCard(card, 1000 + i)),
@@ -244,698 +244,6 @@ const MOVE_ICONS = {
   'Outrage': '😤', 'Fire Punch': '🔥', 'Body Slam': '🫃', 'Rest': '😴',
   'Seismic Toss': '🤸', 'Rock Slide': '⛰️', 'Iron Head': '🗿', 'Moonblast': '🌙',
   'X-Scissor': '🦂', 'Aerial Ace': '🦅', 'Night Slash': '🌑', 'Sky Attack': '☁️', 'Struggle': '😣', 'Transform': '🪞',
-};
-
-// Enhanced sound system with attack sounds and Pokemon cries
-const useSound = () => {
-  // Shares the music's AudioContext, so one tap unlocks every sound.
-  const getCtx = () => Music.context();
-  
-  // Create noise for various effects
-  const createNoise = (ctx, duration) => {
-    const bufferSize = ctx.sampleRate * duration;
-    const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
-    const output = buffer.getChannelData(0);
-    for (let i = 0; i < bufferSize; i++) {
-      output[i] = Math.random() * 2 - 1;
-    }
-    const noise = ctx.createBufferSource();
-    noise.buffer = buffer;
-    return noise;
-  };
-
-  const playAttackSound = (type) => {
-    if (Music.muted) return;
-    if (Sounds.play('move-' + type)) return;   // the type's real recording, once loaded
-    try {
-      const ctx = getCtx();
-      const now = ctx.currentTime;
-      
-      switch(type) {
-        case 'fire': {
-          // Whooshing flame sound
-          const noise = createNoise(ctx, 0.4);
-          const filter = ctx.createBiquadFilter();
-          filter.type = 'bandpass';
-          filter.frequency.setValueAtTime(1000, now);
-          filter.frequency.exponentialRampToValueAtTime(200, now + 0.4);
-          filter.Q.value = 1;
-          const gain = ctx.createGain();
-          gain.gain.setValueAtTime(0.4, now);
-          gain.gain.exponentialRampToValueAtTime(0.01, now + 0.4);
-          noise.connect(filter);
-          filter.connect(gain);
-          gain.connect(ctx.destination);
-          noise.start(now);
-          noise.stop(now + 0.4);
-          break;
-        }
-        case 'water': {
-          // Splash/bubble sound
-          const osc = ctx.createOscillator();
-          osc.type = 'sine';
-          osc.frequency.setValueAtTime(400, now);
-          osc.frequency.exponentialRampToValueAtTime(100, now + 0.3);
-          const gain = ctx.createGain();
-          gain.gain.setValueAtTime(0.3, now);
-          gain.gain.exponentialRampToValueAtTime(0.01, now + 0.3);
-          // Add bubbles
-          const osc2 = ctx.createOscillator();
-          osc2.type = 'sine';
-          osc2.frequency.setValueAtTime(800, now);
-          const lfo = ctx.createOscillator();
-          lfo.frequency.value = 20;
-          const lfoGain = ctx.createGain();
-          lfoGain.gain.value = 200;
-          lfo.connect(lfoGain);
-          lfoGain.connect(osc2.frequency);
-          const gain2 = ctx.createGain();
-          gain2.gain.setValueAtTime(0.15, now);
-          gain2.gain.exponentialRampToValueAtTime(0.01, now + 0.25);
-          osc.connect(gain);
-          osc2.connect(gain2);
-          gain.connect(ctx.destination);
-          gain2.connect(ctx.destination);
-          osc.start(now);
-          osc2.start(now);
-          lfo.start(now);
-          osc.stop(now + 0.3);
-          osc2.stop(now + 0.25);
-          lfo.stop(now + 0.25);
-          break;
-        }
-        case 'electric': {
-          // Zappy crackle
-          for (let i = 0; i < 5; i++) {
-            const osc = ctx.createOscillator();
-            osc.type = 'sawtooth';
-            osc.frequency.setValueAtTime(800 + Math.random() * 2000, now + i * 0.04);
-            osc.frequency.exponentialRampToValueAtTime(200, now + i * 0.04 + 0.08);
-            const gain = ctx.createGain();
-            gain.gain.setValueAtTime(0.2, now + i * 0.04);
-            gain.gain.exponentialRampToValueAtTime(0.01, now + i * 0.04 + 0.08);
-            osc.connect(gain);
-            gain.connect(ctx.destination);
-            osc.start(now + i * 0.04);
-            osc.stop(now + i * 0.04 + 0.08);
-          }
-          break;
-        }
-        case 'ice': {
-          // Crystalline shatter
-          for (let i = 0; i < 6; i++) {
-            const osc = ctx.createOscillator();
-            osc.type = 'triangle';
-            osc.frequency.setValueAtTime(2000 + i * 500, now + i * 0.03);
-            const gain = ctx.createGain();
-            gain.gain.setValueAtTime(0.15, now + i * 0.03);
-            gain.gain.exponentialRampToValueAtTime(0.01, now + i * 0.03 + 0.15);
-            osc.connect(gain);
-            gain.connect(ctx.destination);
-            osc.start(now + i * 0.03);
-            osc.stop(now + i * 0.03 + 0.15);
-          }
-          break;
-        }
-        case 'grass': {
-          // Rustling/whip sound
-          const noise = createNoise(ctx, 0.25);
-          const filter = ctx.createBiquadFilter();
-          filter.type = 'highpass';
-          filter.frequency.value = 2000;
-          const gain = ctx.createGain();
-          gain.gain.setValueAtTime(0.25, now);
-          gain.gain.exponentialRampToValueAtTime(0.01, now + 0.25);
-          noise.connect(filter);
-          filter.connect(gain);
-          gain.connect(ctx.destination);
-          noise.start(now);
-          noise.stop(now + 0.25);
-          break;
-        }
-        case 'psychic': {
-          // Ethereal hum
-          const osc = ctx.createOscillator();
-          osc.type = 'sine';
-          osc.frequency.setValueAtTime(300, now);
-          osc.frequency.linearRampToValueAtTime(600, now + 0.2);
-          osc.frequency.linearRampToValueAtTime(400, now + 0.4);
-          const osc2 = ctx.createOscillator();
-          osc2.type = 'sine';
-          osc2.frequency.setValueAtTime(303, now);
-          osc2.frequency.linearRampToValueAtTime(603, now + 0.2);
-          osc2.frequency.linearRampToValueAtTime(403, now + 0.4);
-          const gain = ctx.createGain();
-          gain.gain.setValueAtTime(0.2, now);
-          gain.gain.exponentialRampToValueAtTime(0.01, now + 0.4);
-          osc.connect(gain);
-          osc2.connect(gain);
-          gain.connect(ctx.destination);
-          osc.start(now);
-          osc2.start(now);
-          osc.stop(now + 0.4);
-          osc2.stop(now + 0.4);
-          break;
-        }
-        case 'fighting': {
-          // Punch impact
-          const osc = ctx.createOscillator();
-          osc.type = 'sine';
-          osc.frequency.setValueAtTime(150, now);
-          osc.frequency.exponentialRampToValueAtTime(50, now + 0.15);
-          const gain = ctx.createGain();
-          gain.gain.setValueAtTime(0.5, now);
-          gain.gain.exponentialRampToValueAtTime(0.01, now + 0.15);
-          const noise = createNoise(ctx, 0.1);
-          const noiseGain = ctx.createGain();
-          noiseGain.gain.setValueAtTime(0.3, now);
-          noiseGain.gain.exponentialRampToValueAtTime(0.01, now + 0.1);
-          osc.connect(gain);
-          noise.connect(noiseGain);
-          gain.connect(ctx.destination);
-          noiseGain.connect(ctx.destination);
-          osc.start(now);
-          noise.start(now);
-          osc.stop(now + 0.15);
-          noise.stop(now + 0.1);
-          break;
-        }
-        case 'rock':
-        case 'ground': {
-          // Rumbling crash
-          const osc = ctx.createOscillator();
-          osc.type = 'triangle';
-          osc.frequency.setValueAtTime(80, now);
-          osc.frequency.exponentialRampToValueAtTime(30, now + 0.4);
-          const gain = ctx.createGain();
-          gain.gain.setValueAtTime(0.4, now);
-          gain.gain.exponentialRampToValueAtTime(0.01, now + 0.4);
-          const noise = createNoise(ctx, 0.3);
-          const filter = ctx.createBiquadFilter();
-          filter.type = 'lowpass';
-          filter.frequency.value = 500;
-          const noiseGain = ctx.createGain();
-          noiseGain.gain.setValueAtTime(0.3, now);
-          noiseGain.gain.exponentialRampToValueAtTime(0.01, now + 0.3);
-          osc.connect(gain);
-          noise.connect(filter);
-          filter.connect(noiseGain);
-          gain.connect(ctx.destination);
-          noiseGain.connect(ctx.destination);
-          osc.start(now);
-          noise.start(now);
-          osc.stop(now + 0.4);
-          noise.stop(now + 0.3);
-          break;
-        }
-        case 'ghost': {
-          // Spooky whoosh
-          const osc = ctx.createOscillator();
-          osc.type = 'sine';
-          osc.frequency.setValueAtTime(200, now);
-          osc.frequency.exponentialRampToValueAtTime(800, now + 0.15);
-          osc.frequency.exponentialRampToValueAtTime(100, now + 0.4);
-          const gain = ctx.createGain();
-          gain.gain.setValueAtTime(0.01, now);
-          gain.gain.linearRampToValueAtTime(0.25, now + 0.15);
-          gain.gain.exponentialRampToValueAtTime(0.01, now + 0.4);
-          osc.connect(gain);
-          gain.connect(ctx.destination);
-          osc.start(now);
-          osc.stop(now + 0.4);
-          break;
-        }
-        case 'dragon': {
-          // Deep roar
-          const osc = ctx.createOscillator();
-          osc.type = 'sawtooth';
-          osc.frequency.setValueAtTime(100, now);
-          osc.frequency.exponentialRampToValueAtTime(60, now + 0.5);
-          const filter = ctx.createBiquadFilter();
-          filter.type = 'lowpass';
-          filter.frequency.setValueAtTime(800, now);
-          filter.frequency.exponentialRampToValueAtTime(200, now + 0.5);
-          const gain = ctx.createGain();
-          gain.gain.setValueAtTime(0.35, now);
-          gain.gain.exponentialRampToValueAtTime(0.01, now + 0.5);
-          osc.connect(filter);
-          filter.connect(gain);
-          gain.connect(ctx.destination);
-          osc.start(now);
-          osc.stop(now + 0.5);
-          break;
-        }
-        case 'dark': {
-          // Dark pulse
-          const osc = ctx.createOscillator();
-          osc.type = 'square';
-          osc.frequency.setValueAtTime(100, now);
-          const lfo = ctx.createOscillator();
-          lfo.frequency.value = 8;
-          const lfoGain = ctx.createGain();
-          lfoGain.gain.value = 30;
-          lfo.connect(lfoGain);
-          lfoGain.connect(osc.frequency);
-          const gain = ctx.createGain();
-          gain.gain.setValueAtTime(0.2, now);
-          gain.gain.exponentialRampToValueAtTime(0.01, now + 0.35);
-          osc.connect(gain);
-          gain.connect(ctx.destination);
-          osc.start(now);
-          lfo.start(now);
-          osc.stop(now + 0.35);
-          lfo.stop(now + 0.35);
-          break;
-        }
-        case 'fairy': {
-          // Sparkle/chime
-          [1200, 1500, 1800, 2000].forEach((f, i) => {
-            const osc = ctx.createOscillator();
-            osc.type = 'sine';
-            osc.frequency.value = f;
-            const gain = ctx.createGain();
-            gain.gain.setValueAtTime(0.15, now + i * 0.05);
-            gain.gain.exponentialRampToValueAtTime(0.01, now + i * 0.05 + 0.2);
-            osc.connect(gain);
-            gain.connect(ctx.destination);
-            osc.start(now + i * 0.05);
-            osc.stop(now + i * 0.05 + 0.2);
-          });
-          break;
-        }
-        case 'steel': {
-          // Metallic clang
-          const osc = ctx.createOscillator();
-          osc.type = 'square';
-          osc.frequency.setValueAtTime(800, now);
-          osc.frequency.exponentialRampToValueAtTime(400, now + 0.2);
-          const gain = ctx.createGain();
-          gain.gain.setValueAtTime(0.25, now);
-          gain.gain.exponentialRampToValueAtTime(0.01, now + 0.3);
-          osc.connect(gain);
-          gain.connect(ctx.destination);
-          osc.start(now);
-          osc.stop(now + 0.3);
-          break;
-        }
-        case 'poison': {
-          // Bubbling acid
-          for (let i = 0; i < 8; i++) {
-            const osc = ctx.createOscillator();
-            osc.type = 'sine';
-            osc.frequency.setValueAtTime(200 + Math.random() * 300, now + i * 0.04);
-            osc.frequency.exponentialRampToValueAtTime(100, now + i * 0.04 + 0.1);
-            const gain = ctx.createGain();
-            gain.gain.setValueAtTime(0.12, now + i * 0.04);
-            gain.gain.exponentialRampToValueAtTime(0.01, now + i * 0.04 + 0.1);
-            osc.connect(gain);
-            gain.connect(ctx.destination);
-            osc.start(now + i * 0.04);
-            osc.stop(now + i * 0.04 + 0.1);
-          }
-          break;
-        }
-        case 'bug': {
-          // Buzzing
-          const osc = ctx.createOscillator();
-          osc.type = 'sawtooth';
-          osc.frequency.value = 150;
-          const lfo = ctx.createOscillator();
-          lfo.frequency.value = 40;
-          const lfoGain = ctx.createGain();
-          lfoGain.gain.value = 50;
-          lfo.connect(lfoGain);
-          lfoGain.connect(osc.frequency);
-          const gain = ctx.createGain();
-          gain.gain.setValueAtTime(0.2, now);
-          gain.gain.exponentialRampToValueAtTime(0.01, now + 0.3);
-          osc.connect(gain);
-          gain.connect(ctx.destination);
-          osc.start(now);
-          lfo.start(now);
-          osc.stop(now + 0.3);
-          lfo.stop(now + 0.3);
-          break;
-        }
-        case 'flying': {
-          // Whooshing wind
-          const noise = createNoise(ctx, 0.35);
-          const filter = ctx.createBiquadFilter();
-          filter.type = 'bandpass';
-          filter.frequency.setValueAtTime(500, now);
-          filter.frequency.linearRampToValueAtTime(2000, now + 0.15);
-          filter.frequency.linearRampToValueAtTime(500, now + 0.35);
-          filter.Q.value = 2;
-          const gain = ctx.createGain();
-          gain.gain.setValueAtTime(0.01, now);
-          gain.gain.linearRampToValueAtTime(0.3, now + 0.1);
-          gain.gain.exponentialRampToValueAtTime(0.01, now + 0.35);
-          noise.connect(filter);
-          filter.connect(gain);
-          gain.connect(ctx.destination);
-          noise.start(now);
-          noise.stop(now + 0.35);
-          break;
-        }
-        default: {
-          // Normal hit
-          const osc = ctx.createOscillator();
-          osc.frequency.setValueAtTime(200, now);
-          osc.frequency.exponentialRampToValueAtTime(80, now + 0.15);
-          const gain = ctx.createGain();
-          gain.gain.setValueAtTime(0.3, now);
-          gain.gain.exponentialRampToValueAtTime(0.01, now + 0.15);
-          osc.connect(gain);
-          gain.connect(ctx.destination);
-          osc.start(now);
-          osc.stop(now + 0.15);
-        }
-      }
-    } catch (e) { console.error(e); }
-  };
-
-  const playPokemonCry = (cryType) => {
-    if (Music.muted) return;
-    try {
-      const ctx = getCtx();
-      const now = ctx.currentTime;
-      
-      switch(cryType) {
-        case 'mouse': {
-          // High pitched squeak
-          const osc = ctx.createOscillator();
-          osc.type = 'sine';
-          osc.frequency.setValueAtTime(1200, now);
-          osc.frequency.linearRampToValueAtTime(1800, now + 0.05);
-          osc.frequency.linearRampToValueAtTime(1000, now + 0.15);
-          const gain = ctx.createGain();
-          gain.gain.setValueAtTime(0.25, now);
-          gain.gain.exponentialRampToValueAtTime(0.01, now + 0.15);
-          osc.connect(gain);
-          gain.connect(ctx.destination);
-          osc.start(now);
-          osc.stop(now + 0.15);
-          break;
-        }
-        case 'dragon': {
-          // Roar
-          const osc = ctx.createOscillator();
-          osc.type = 'sawtooth';
-          osc.frequency.setValueAtTime(150, now);
-          osc.frequency.exponentialRampToValueAtTime(80, now + 0.4);
-          const filter = ctx.createBiquadFilter();
-          filter.type = 'lowpass';
-          filter.frequency.setValueAtTime(1000, now);
-          filter.frequency.exponentialRampToValueAtTime(300, now + 0.4);
-          const gain = ctx.createGain();
-          gain.gain.setValueAtTime(0.35, now);
-          gain.gain.exponentialRampToValueAtTime(0.01, now + 0.4);
-          osc.connect(filter);
-          filter.connect(gain);
-          gain.connect(ctx.destination);
-          osc.start(now);
-          osc.stop(now + 0.4);
-          break;
-        }
-        case 'canine': {
-          // Yelp/bark
-          const osc = ctx.createOscillator();
-          osc.type = 'triangle';
-          osc.frequency.setValueAtTime(500, now);
-          osc.frequency.linearRampToValueAtTime(800, now + 0.05);
-          osc.frequency.linearRampToValueAtTime(400, now + 0.2);
-          const gain = ctx.createGain();
-          gain.gain.setValueAtTime(0.3, now);
-          gain.gain.exponentialRampToValueAtTime(0.01, now + 0.2);
-          osc.connect(gain);
-          gain.connect(ctx.destination);
-          osc.start(now);
-          osc.stop(now + 0.2);
-          break;
-        }
-        case 'bird': {
-          // Screech
-          const osc = ctx.createOscillator();
-          osc.type = 'sawtooth';
-          osc.frequency.setValueAtTime(1500, now);
-          osc.frequency.linearRampToValueAtTime(2500, now + 0.05);
-          osc.frequency.linearRampToValueAtTime(1200, now + 0.25);
-          const filter = ctx.createBiquadFilter();
-          filter.type = 'bandpass';
-          filter.frequency.value = 2000;
-          filter.Q.value = 5;
-          const gain = ctx.createGain();
-          gain.gain.setValueAtTime(0.2, now);
-          gain.gain.exponentialRampToValueAtTime(0.01, now + 0.25);
-          osc.connect(filter);
-          filter.connect(gain);
-          gain.connect(ctx.destination);
-          osc.start(now);
-          osc.stop(now + 0.25);
-          break;
-        }
-        case 'turtle': {
-          // Low grunt
-          const osc = ctx.createOscillator();
-          osc.type = 'triangle';
-          osc.frequency.setValueAtTime(150, now);
-          osc.frequency.exponentialRampToValueAtTime(100, now + 0.25);
-          const gain = ctx.createGain();
-          gain.gain.setValueAtTime(0.3, now);
-          gain.gain.exponentialRampToValueAtTime(0.01, now + 0.25);
-          osc.connect(gain);
-          gain.connect(ctx.destination);
-          osc.start(now);
-          osc.stop(now + 0.25);
-          break;
-        }
-        case 'frog': {
-          // Ribbit
-          const osc = ctx.createOscillator();
-          osc.type = 'sine';
-          osc.frequency.setValueAtTime(200, now);
-          osc.frequency.linearRampToValueAtTime(400, now + 0.05);
-          osc.frequency.linearRampToValueAtTime(150, now + 0.2);
-          const gain = ctx.createGain();
-          gain.gain.setValueAtTime(0.3, now);
-          gain.gain.setValueAtTime(0.3, now + 0.05);
-          gain.gain.exponentialRampToValueAtTime(0.01, now + 0.2);
-          osc.connect(gain);
-          gain.connect(ctx.destination);
-          osc.start(now);
-          osc.stop(now + 0.2);
-          break;
-        }
-        case 'ghost': {
-          // Spooky moan
-          const osc = ctx.createOscillator();
-          osc.type = 'sine';
-          osc.frequency.setValueAtTime(300, now);
-          osc.frequency.linearRampToValueAtTime(200, now + 0.4);
-          const osc2 = ctx.createOscillator();
-          osc2.type = 'sine';
-          osc2.frequency.setValueAtTime(303, now);
-          osc2.frequency.linearRampToValueAtTime(203, now + 0.4);
-          const gain = ctx.createGain();
-          gain.gain.setValueAtTime(0.01, now);
-          gain.gain.linearRampToValueAtTime(0.2, now + 0.1);
-          gain.gain.exponentialRampToValueAtTime(0.01, now + 0.4);
-          osc.connect(gain);
-          osc2.connect(gain);
-          gain.connect(ctx.destination);
-          osc.start(now);
-          osc2.start(now);
-          osc.stop(now + 0.4);
-          osc2.stop(now + 0.4);
-          break;
-        }
-        case 'psychic': {
-          // Ethereal cry
-          const osc = ctx.createOscillator();
-          osc.type = 'sine';
-          osc.frequency.setValueAtTime(600, now);
-          osc.frequency.linearRampToValueAtTime(800, now + 0.15);
-          osc.frequency.linearRampToValueAtTime(500, now + 0.3);
-          const gain = ctx.createGain();
-          gain.gain.setValueAtTime(0.2, now);
-          gain.gain.exponentialRampToValueAtTime(0.01, now + 0.3);
-          osc.connect(gain);
-          gain.connect(ctx.destination);
-          osc.start(now);
-          osc.stop(now + 0.3);
-          break;
-        }
-        case 'fighter': {
-          // Grunt
-          const osc = ctx.createOscillator();
-          osc.type = 'sawtooth';
-          osc.frequency.setValueAtTime(120, now);
-          osc.frequency.exponentialRampToValueAtTime(80, now + 0.2);
-          const filter = ctx.createBiquadFilter();
-          filter.type = 'lowpass';
-          filter.frequency.value = 500;
-          const gain = ctx.createGain();
-          gain.gain.setValueAtTime(0.3, now);
-          gain.gain.exponentialRampToValueAtTime(0.01, now + 0.2);
-          osc.connect(filter);
-          filter.connect(gain);
-          gain.connect(ctx.destination);
-          osc.start(now);
-          osc.stop(now + 0.2);
-          break;
-        }
-        case 'beast': {
-          // Low growl
-          const osc = ctx.createOscillator();
-          osc.type = 'sawtooth';
-          osc.frequency.setValueAtTime(100, now);
-          osc.frequency.exponentialRampToValueAtTime(60, now + 0.35);
-          const filter = ctx.createBiquadFilter();
-          filter.type = 'lowpass';
-          filter.frequency.value = 400;
-          const gain = ctx.createGain();
-          gain.gain.setValueAtTime(0.3, now);
-          gain.gain.exponentialRampToValueAtTime(0.01, now + 0.35);
-          osc.connect(filter);
-          filter.connect(gain);
-          gain.connect(ctx.destination);
-          osc.start(now);
-          osc.stop(now + 0.35);
-          break;
-        }
-        case 'rock': {
-          // Grinding rumble
-          const noise = createNoise(ctx, 0.3);
-          const filter = ctx.createBiquadFilter();
-          filter.type = 'lowpass';
-          filter.frequency.value = 300;
-          const gain = ctx.createGain();
-          gain.gain.setValueAtTime(0.25, now);
-          gain.gain.exponentialRampToValueAtTime(0.01, now + 0.3);
-          noise.connect(filter);
-          filter.connect(gain);
-          gain.connect(ctx.destination);
-          noise.start(now);
-          noise.stop(now + 0.3);
-          break;
-        }
-        case 'whale': {
-          // Deep whale call
-          const osc = ctx.createOscillator();
-          osc.type = 'sine';
-          osc.frequency.setValueAtTime(100, now);
-          osc.frequency.linearRampToValueAtTime(150, now + 0.2);
-          osc.frequency.linearRampToValueAtTime(80, now + 0.5);
-          const gain = ctx.createGain();
-          gain.gain.setValueAtTime(0.25, now);
-          gain.gain.exponentialRampToValueAtTime(0.01, now + 0.5);
-          osc.connect(gain);
-          gain.connect(ctx.destination);
-          osc.start(now);
-          osc.stop(now + 0.5);
-          break;
-        }
-        case 'fairy': {
-          // Cute chime
-          [800, 1000, 1200].forEach((f, i) => {
-            const osc = ctx.createOscillator();
-            osc.type = 'sine';
-            osc.frequency.value = f;
-            const gain = ctx.createGain();
-            gain.gain.setValueAtTime(0.15, now + i * 0.05);
-            gain.gain.exponentialRampToValueAtTime(0.01, now + i * 0.05 + 0.15);
-            osc.connect(gain);
-            gain.connect(ctx.destination);
-            osc.start(now + i * 0.05);
-            osc.stop(now + i * 0.05 + 0.15);
-          });
-          break;
-        }
-        case 'plant': {
-          // Rustling
-          const noise = createNoise(ctx, 0.2);
-          const filter = ctx.createBiquadFilter();
-          filter.type = 'highpass';
-          filter.frequency.value = 3000;
-          const gain = ctx.createGain();
-          gain.gain.setValueAtTime(0.2, now);
-          gain.gain.exponentialRampToValueAtTime(0.01, now + 0.2);
-          noise.connect(filter);
-          filter.connect(gain);
-          gain.connect(ctx.destination);
-          noise.start(now);
-          noise.stop(now + 0.2);
-          break;
-        }
-        case 'bug': {
-          // Chittering screech
-          const osc = ctx.createOscillator();
-          osc.type = 'sawtooth';
-          osc.frequency.setValueAtTime(800, now);
-          osc.frequency.linearRampToValueAtTime(1200, now + 0.05);
-          osc.frequency.linearRampToValueAtTime(600, now + 0.15);
-          const lfo = ctx.createOscillator();
-          lfo.frequency.value = 30;
-          const lfoGain = ctx.createGain();
-          lfoGain.gain.value = 100;
-          lfo.connect(lfoGain);
-          lfoGain.connect(osc.frequency);
-          const gain = ctx.createGain();
-          gain.gain.setValueAtTime(0.2, now);
-          gain.gain.exponentialRampToValueAtTime(0.01, now + 0.2);
-          osc.connect(gain);
-          gain.connect(ctx.destination);
-          osc.start(now);
-          lfo.start(now);
-          osc.stop(now + 0.2);
-          lfo.stop(now + 0.2);
-          break;
-        }
-        default: {
-          // Generic hurt sound
-          const osc = ctx.createOscillator();
-          osc.type = 'triangle';
-          osc.frequency.setValueAtTime(400, now);
-          osc.frequency.exponentialRampToValueAtTime(200, now + 0.2);
-          const gain = ctx.createGain();
-          gain.gain.setValueAtTime(0.25, now);
-          gain.gain.exponentialRampToValueAtTime(0.01, now + 0.2);
-          osc.connect(gain);
-          gain.connect(ctx.destination);
-          osc.start(now);
-          osc.stop(now + 0.2);
-        }
-      }
-    } catch (e) { console.error(e); }
-  };
-
-  const playSound = (type) => {
-    if (Music.muted) return;
-    // Real recordings (sounds.js) where there is one; the synth stands in while it loads.
-    const recording = { miss: 'miss', faint: 'faint', superEffective: 'hit-big' }[type];
-    if (recording && Sounds.play(recording)) return;
-    if (type === 'victory') Sounds.play('cheer', { volume: 0.5 });   // a crowd under the win jingle
-    try {
-      const ctx = getCtx();
-      const now = ctx.currentTime;
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      
-      if (type === 'superEffective') { osc.frequency.setValueAtTime(400, now); osc.frequency.exponentialRampToValueAtTime(900, now + 0.2); gain.gain.setValueAtTime(0.4, now); gain.gain.exponentialRampToValueAtTime(0.01, now + 0.3); osc.start(now); osc.stop(now + 0.3); }
-      else if (type === 'miss') { osc.frequency.setValueAtTime(150, now); osc.frequency.exponentialRampToValueAtTime(80, now + 0.25); gain.gain.setValueAtTime(0.2, now); gain.gain.exponentialRampToValueAtTime(0.01, now + 0.25); osc.start(now); osc.stop(now + 0.25); }
-      else if (type === 'crit') { [700, 900, 1100].forEach((f, i) => { const o = ctx.createOscillator(); const g = ctx.createGain(); o.connect(g); g.connect(ctx.destination); o.frequency.value = f; g.gain.setValueAtTime(0.25, now + i * 0.07); g.gain.exponentialRampToValueAtTime(0.01, now + i * 0.07 + 0.1); o.start(now + i * 0.07); o.stop(now + i * 0.07 + 0.1); }); }
-      else if (type === 'victory') { [523, 659, 784, 1047].forEach((f, i) => { const o = ctx.createOscillator(); const g = ctx.createGain(); o.connect(g); g.connect(ctx.destination); o.frequency.value = f; g.gain.setValueAtTime(0.2, now + i * 0.15); g.gain.exponentialRampToValueAtTime(0.01, now + i * 0.15 + 0.3); o.start(now + i * 0.15); o.stop(now + i * 0.15 + 0.3); }); }
-      else if (type === 'faint') { osc.frequency.setValueAtTime(300, now); osc.frequency.exponentialRampToValueAtTime(50, now + 0.5); gain.gain.setValueAtTime(0.3, now); gain.gain.exponentialRampToValueAtTime(0.01, now + 0.5); osc.start(now); osc.stop(now + 0.5); }
-      else if (type === 'select') { osc.frequency.value = 600; gain.gain.setValueAtTime(0.1, now); gain.gain.exponentialRampToValueAtTime(0.01, now + 0.05); osc.start(now); osc.stop(now + 0.05); }
-      else if (type === 'heal') { [400, 500, 600, 700].forEach((f, i) => { const o = ctx.createOscillator(); const g = ctx.createGain(); o.connect(g); g.connect(ctx.destination); o.frequency.value = f; g.gain.setValueAtTime(0.15, now + i * 0.08); g.gain.exponentialRampToValueAtTime(0.01, now + i * 0.08 + 0.12); o.start(now + i * 0.08); o.stop(now + i * 0.08 + 0.12); }); }
-      else if (type === 'boost') { [300, 400, 500, 600].forEach((f, i) => { const o = ctx.createOscillator(); const g = ctx.createGain(); o.connect(g); g.connect(ctx.destination); o.frequency.value = f; g.gain.setValueAtTime(0.15, now + i * 0.06); g.gain.exponentialRampToValueAtTime(0.01, now + i * 0.06 + 0.1); o.start(now + i * 0.06); o.stop(now + i * 0.06 + 0.1); }); }
-      else if (type === 'vs') { [200, 300, 400, 600, 800].forEach((f, i) => { const o = ctx.createOscillator(); const g = ctx.createGain(); o.connect(g); g.connect(ctx.destination); o.frequency.value = f; g.gain.setValueAtTime(0.2, now + i * 0.1); g.gain.exponentialRampToValueAtTime(0.01, now + i * 0.1 + 0.15); o.start(now + i * 0.1); o.stop(now + i * 0.1 + 0.15); }); }
-    } catch (e) {}
-  };
-
-  return { playSound, playAttackSound, playPokemonCry };
 };
 
 // Fullscreen toggle button component
@@ -1118,14 +426,14 @@ const AnimatedBackground = ({ battle, scene }) => (
 // Opening screen. Phones only allow sound after a tap, so it waits for one,
 // then plays the intro with sound effects and ends on the title and a PLAY button.
 // Tapping during the intro skips to the end.
-const TitleScreen = ({ onPlay, playSound, playAttackSound }) => {
+const TitleScreen = ({ onPlay }) => {
   const [stage, setStage] = useState('tap'); // tap → intro → ready (or skipped)
   useEffect(() => {
     if (stage !== 'intro') return;
     const timers = [
-      setTimeout(() => playSound('vs'), 1000),                  // the ball bursts open
-      setTimeout(() => playAttackSound('electric'), 1600),      // the Pokemon fly in
-      setTimeout(() => playAttackSound('rock'), 2500),          // the title slams down
+      setTimeout(() => Sounds.play('vs'), 1000),           // the ball bursts open
+      setTimeout(() => Sounds.play('thunder'), 1600),      // the Pokemon fly in
+      setTimeout(() => Sounds.play('land-rock'), 2500),    // the title slams down
       setTimeout(() => setStage('ready'), 3800),
     ];
     return () => timers.forEach(clearTimeout);
@@ -1135,7 +443,6 @@ const TitleScreen = ({ onPlay, playSound, playAttackSound }) => {
       Music.context();
       // The first tap is when phones allow sound, so fetch the effects now.
       Sounds.warm();
-      Object.keys(TYPE_DATA).forEach(type => Sounds.load('move-' + type));
       setStage('intro');
     }
     else if (stage === 'intro') setStage('skipped');
@@ -1592,7 +899,6 @@ function PokemonBattle() {
   const listOf = side => ({ team: side.map(f => f.pokemon), hp: side.map(f => f.hp), statuses: side.map(f => f.status), boosts: side.map(f => f.boosts) });
   const p1 = listOf(player1Side), p2 = listOf(player2Side);
   
-  const { playSound, playAttackSound, playPokemonCry } = useSound();
   const landscape = useIsLandscape();
 
   const addFloatingText = (text, color, large = false, side = null) => {
@@ -1623,23 +929,26 @@ function PokemonBattle() {
   const p1Key = activeKey(p1.team, player1Active);
   const p2Key = activeKey(p2.team, player2Active);
   useEffect(() => {
-    if (!scene3d) return;
+    if (use3D && !scene3d) return;   // the battlefield is still on its way
     [[1, p1Key, p1.team[player1Active]], [2, p2Key, p2.team[player2Active]]].forEach(([side, key, pokemon]) => {
       const prev = sentOut.current[side];
       if (!key || key === prev) return;
       sentOut.current[side] = key;
-      if (prev === null) {
+      const sameSlot = prev?.split('|')[0] === key.split('|')[0];
+      if (!scene3d) {   // the flat battle has no ball to watch, but you still hear it
+        if (!sameSlot) setTimeout(() => { Sounds.play('ball-open'); Sounds.cry(pokemon); }, prev === null && side === 2 ? 900 : 0);
+      } else if (prev === null) {
         // Opening throws: player 1 first, player 2 a moment later.
         const wait = new Promise(resolve => setTimeout(resolve, side === 2 ? 700 : 0));
         track3D(wait.then(() => scene3d.sendOut(side, pokemon)));
-      } else if (prev.split('|')[0] === key.split('|')[0]) {
+      } else if (sameSlot) {
         track3D(scene3d.swap(side, pokemon)); // same slot, new look: Ditto transformed
       } else {
         scene3d.recall(side); // no-op if it already fainted
         track3D(scene3d.sendOut(side, pokemon));
       }
     });
-  }, [scene3d, p1Key, p2Key]);
+  }, [scene3d, use3D, p1Key, p2Key]);
   // Burns smoke and sleepers droop for as long as it lasts, once the Pokemon is out.
   const status1 = p1.statuses[player1Active], status2 = p2.statuses[player2Active];
   useEffect(() => { if (scene3d && !busy3D) { scene3d.ailing(1, status1); scene3d.ailing(2, status2); } }, [scene3d, busy3D, status1, status2, player1Active, player2Active]);
@@ -1659,7 +968,7 @@ function PokemonBattle() {
   // The battle is over (winner 1 or 2, or 0 for a draw). In 3D a golden trophy
   // rises by the winner first, then the winner screen follows.
   const endBattle = (w) => {
-    if (w) playSound('victory');
+    if (w) Sounds.play('cheer');
     setShowConfetti(true);
     setWinner(w);
     if (scene3d && w) {
@@ -1678,7 +987,7 @@ function PokemonBattle() {
   };
 
   const goBack = () => {
-    playSound("select");
+    Sounds.play('tap');
     if (phase === "trainer2") { setPhase("trainer1"); setTrainer2(null); }
     else if (phase === "draft") {
       // Undo the last pick; with none left, go back to choosing trainers.
@@ -1696,11 +1005,11 @@ function PokemonBattle() {
   // Tapping a Pokemon shows it on the stand; its Pick button adds it to the team.
   const browsePokemon = (pokemon) => {
     if (draftDone) return;
-    playPokemonCry(pokemon.cry);
+    Sounds.cry(pokemon);
     setBrowsing(pokemon);
   };
   const draftPokemon = (pokemon) => {
-    playSound('select');
+    Sounds.play('tap');
     setBrowsing(null);
     if (draftPlayer === 1) setPlayer1Team([...player1Team, pokemon]);
     else setPlayer2Team([...player2Team, pokemon]);
@@ -1711,7 +1020,7 @@ function PokemonBattle() {
     const loaded = await window.loadBattle3D();
     setUse3D(loaded && can3D());
     setLoadingBattle(false);
-    playSound('vs'); setShowVS(true);
+    Sounds.play('vs'); setShowVS(true);
   };
   const trainerOf = player => (player === 1 ? trainer1 : trainer2);
   const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -1768,7 +1077,8 @@ function PokemonBattle() {
     const faints = async () => {
       const down = [1, 2].filter(n => sides[n][active[n]].hp <= 0);
       if (!down.length) return false;
-      playSound('faint');
+      down.forEach(n => Sounds.cry(sides[n][active[n]].pokemon, { rate: 0.8 }));   // its voice, sinking
+      setTimeout(() => Sounds.play('faint'), 350);
       setFaintingPokemon(down.reduce((bits, n) => bits | n, 0));
       down.forEach(n => say('K.O.!', '#FF4444', n));
       setScreenFlash('#00000088'); setTimeout(() => setScreenFlash(null), 400);
@@ -1783,7 +1093,7 @@ function PokemonBattle() {
           setMessage(`${trainerOf(n).name}, who's next?`);
           next = await new Promise(pick => setChoosing({ player: n, pick }));
           setChoosing(null);
-          playSound('select');
+          Sounds.play('tap');
         }
         active[n] = next;
         (n === 1 ? setPlayer1Active : setPlayer2Active)(next);
@@ -1808,8 +1118,8 @@ function PokemonBattle() {
     } else {
       const { move } = t;
       setMessage(`${me.name} used ${move.name}!`);
-      playAttackSound(move.type);
       const kind = t.kind === 'heal' ? 'heal' : t.kind === 'boost' || t.kind === 'transform' ? 'boost' : 'attack';
+      if (kind !== 'attack') Sounds.play(kind);   // swells with the light around it; attacks are heard as they leave and land
       if (scene3d) {
         // Wait for it to land, but never for ever.
         const landed = scene3d.attack(us, move.type, kind, t.result === 'none' ? 'hit' : t.result, { name: move.name, power: move.power || 50, crit: t.crit, effect: t.effect });
@@ -1817,30 +1127,29 @@ function PokemonBattle() {
       } else {
         setAttackAnim({ type: move.type, side: where(us) });
         setTimeout(() => setAttackAnim(null), 600);
+        if (kind === 'attack') Sounds.leave(move.type);
         await wait(500);
+        if (kind === 'attack' && t.result === 'hit') Sounds.land(move.type);
       }
 
       put(us, meAfter);
       put(them, t.foe);
       if (t.kind === 'heal') {
-        playSound('heal');
         say(t.healed ? `+${t.healed}` : 'ALREADY FULL!', '#4CAF50', us);
         flash('#4CAF5066');
         if (move.selfSleep) setTimeout(() => say('💤', '#3B9AE1', us, false), 400);
         await wait(1000);
       } else if (t.kind === 'boost') {
-        playSound('boost');
         say(t.raised.length ? `📈 ${t.raised.map(stat => stat.toUpperCase()).join(' ')} UP!` : 'AS HIGH AS IT GOES!', '#FFD700', us);
         flash('#FFD70044');
         await wait(1000);
       } else if (t.kind === 'transform') {
-        playSound('boost');
         say('TRANSFORMED!', '#DA70D6', us);
         flash('#DA70D666');
         setMessage(`${me.name} transformed into ${foe.name}!`);
         await wait(1200);
       } else if (t.result !== 'hit') {
-        playSound('miss');
+        Sounds.play('miss');
         if (t.result === 'dodge') setMessage(`${foe.name} dodged!`);
         say(...{ miss: ['MISS!', '#888'], dodge: ['💨 DODGED!', '#9AA9FE'], none: ['NO EFFECT!', '#999'] }[t.result], them);
         if (move.selfDestruct && meAfter.hp <= 0) say('💥 BOOM!', '#FF6B35', us);
@@ -1849,10 +1158,7 @@ function PokemonBattle() {
         if (t.damage) {
           scene3d?.hit(them);
           if (!scene3d) { setFlashTarget(them); setTimeout(() => { setFlashTarget(null); setShakeTarget(them); setTimeout(() => setShakeTarget(null), 400); }, 100); }
-          setTimeout(() => playPokemonCry(foe.cry), 150);
-          if (t.effect > 1) playSound('superEffective');
-          else Sounds.play('hit', t.effect < 1 ? { volume: 0.5 } : undefined);
-          if (t.crit) playSound('crit');
+          Sounds.hit(t);
           flash(t.crit ? '#FF444488' : t.effect > 1 ? '#FFD70088' : '#FFFFFF33');
           // One line after another, so each can be read.
           const lines = [t.crit && ['CRITICAL!', '#FF6B6B'], t.effect > 1 && ['SUPER EFFECTIVE!', '#FFD700'], t.effect < 1 && ['Not effective...', '#aaa', false], [`-${t.damage}`, t.effect < 1 ? '#FFAA44' : '#FF4444'], t.hungOn && ['HUNG ON!', '#7CFFB2'], t.melted && ['THAWED!', '#51C4D3']].filter(Boolean);
@@ -1878,6 +1184,7 @@ function PokemonBattle() {
       setMessage(`${me.name} is ${name.toLowerCase()}!`);
       say(`${icon} -${t.ailment.damage}`, color, us);
       scene3d?.hit(us, { power: 0.4 });
+      Sounds.play('hit', { volume: 0.3 });
       await wait(900);
       if (await faints()) return;
     }
@@ -1886,7 +1193,7 @@ function PokemonBattle() {
 
   if (showVS) return <VSScreen team1={player1Team} team2={player2Team} trainer1={trainer1} trainer2={trainer2} onComplete={onVSComplete} />;
 
-  if (phase === 'title') return <TitleScreen onPlay={() => { playSound('select'); window.loadBattle3D(); setPhase('trainer1'); }} playSound={playSound} playAttackSound={playAttackSound} />;
+  if (phase === 'title') return <TitleScreen onPlay={() => { Sounds.play('tap'); window.loadBattle3D(); setPhase('trainer1'); }} />;
 
   // Trainer selection screens
   if (phase === 'trainer1' || phase === 'trainer2') {
@@ -1925,7 +1232,7 @@ function PokemonBattle() {
           </div>
           
           {selectedTrainer && (
-            <button onClick={() => { playSound('select'); setPhase(phase === 'trainer1' ? 'trainer2' : 'draft'); }} style={{ 
+            <button onClick={() => { Sounds.play('tap'); setPhase(phase === 'trainer1' ? 'trainer2' : 'draft'); }} style={{ 
               marginTop: '10px', padding: '10px 30px', fontSize: '16px', fontWeight: 'bold',
               background: 'linear-gradient(180deg, #4CAF50 0%, #2E7D32 100%)', color: 'white',
               border: '2px solid #81C784', borderRadius: '10px', cursor: 'pointer'
@@ -1978,7 +1285,7 @@ function PokemonBattle() {
           </div>
           <div style={{ textAlign: 'center', marginBottom: '6px', minHeight: '38px' }}>
             {draftDone ? (
-              <button onClick={() => { playSound('select'); setPhase('scene'); }} style={{ padding: '8px 20px', fontSize: '15px', fontWeight: 'bold', background: 'linear-gradient(180deg, #4CAF50 0%, #2E7D32 100%)', color: 'white', border: '2px solid #81C784', borderRadius: '8px', cursor: 'pointer' }}>
+              <button onClick={() => { Sounds.play('tap'); setPhase('scene'); }} style={{ padding: '8px 20px', fontSize: '15px', fontWeight: 'bold', background: 'linear-gradient(180deg, #4CAF50 0%, #2E7D32 100%)', color: 'white', border: '2px solid #81C784', borderRadius: '8px', cursor: 'pointer' }}>
                 Pick where to battle →
               </button>
             ) : (
@@ -2006,7 +1313,7 @@ function PokemonBattle() {
               const isSelected = scene?.id === s.id;
               const helps = BattleRules.PLACE_TYPES[s.id].map(t => TYPE_DATA[t].icon).join('');
               return (
-                <div key={s.id} onClick={() => { playSound('select'); setScene(s); }} style={{
+                <div key={s.id} onClick={() => { Sounds.play('tap'); setScene(s); }} style={{
                   height: landscape ? '76px' : '92px', borderRadius: '12px', background: `url(arenas/thumbs/${s.id}.jpg) center / cover, ${s.css}`, cursor: 'pointer', overflow: 'hidden',
                   border: isSelected ? '3px solid #FFD700' : '2px solid #444',
                   boxShadow: isSelected ? '0 0 14px #FFD700' : 'none',
@@ -2018,7 +1325,7 @@ function PokemonBattle() {
               );
             })}
           </div>
-          <button onClick={() => { playSound('select'); const others = SCENES.filter(s => s.id !== scene?.id); setScene(others[Math.floor(Math.random() * others.length)]); }} style={{ marginTop: '10px', marginRight: scene ? '10px' : 0, padding: '10px 18px', fontSize: '16px', fontWeight: 'bold', background: 'linear-gradient(180deg, #7E57C2 0%, #4527A0 100%)', color: 'white', border: '2px solid #B39DDB', borderRadius: '10px', cursor: 'pointer' }}>🎲 Surprise me!</button>
+          <button onClick={() => { Sounds.play('tap'); const others = SCENES.filter(s => s.id !== scene?.id); setScene(others[Math.floor(Math.random() * others.length)]); }} style={{ marginTop: '10px', marginRight: scene ? '10px' : 0, padding: '10px 18px', fontSize: '16px', fontWeight: 'bold', background: 'linear-gradient(180deg, #7E57C2 0%, #4527A0 100%)', color: 'white', border: '2px solid #B39DDB', borderRadius: '10px', cursor: 'pointer' }}>🎲 Surprise me!</button>
           {scene && (
             <button disabled={loadingBattle} onClick={startBattle} style={{
               marginTop: '10px', padding: '10px 30px', fontSize: '16px', fontWeight: 'bold',
