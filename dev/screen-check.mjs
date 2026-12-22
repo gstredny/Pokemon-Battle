@@ -1,6 +1,8 @@
 // The battle screen on real phone sizes: both players' moves are always on show,
 // each on their own side, nothing covers anything else (`iphone large small 2d`);
-// every move's name in the game fits its button (`names`);
+// on the screens before it the corner buttons cover nothing (`before beforeSmall`);
+// no long press or double tap selects words; every move's name in the game fits
+// its button (`names`);
 // a Pokemon stands perfectly still until it makes its move (`still`) and is back
 // as it stood after any kind of move (`moves`). Screenshots go to dev/shots/screen-*.
 //
@@ -19,6 +21,8 @@ const SIZES = {
   large: { width: 932, height: 430, insets: { left: 59, right: 59, bottom: 21 } },
   small: { width: 640, height: 300, insets: {} },
   '2d': { width: 844, height: 390, insets: { left: 47, right: 47, bottom: 21 }, no3d: true },
+  before: { width: 844, height: 390, insets: { left: 47, right: 47, bottom: 21 }, no3d: true, only: 'before' },
+  beforeSmall: { width: 640, height: 300, insets: {}, no3d: true, only: 'before' },
   names: { width: 844, height: 390, insets: {}, no3d: true, only: 'names' },
   still: { width: 844, height: 390, insets: {}, only: 'still' },
   moves: { width: 844, height: 390, insets: {}, only: 'moves' },
@@ -58,11 +62,16 @@ async function open({ width, height, insets, no3d, only, sharp }, keep) {
   await page.mouse.click(10, 10);                             // skip the intro
   await page.waitForTimeout(400);
   await page.locator('text=PLAY ▶').click({ force: true });
-  await page.locator('img[alt="Giovanni"]').click(); await page.locator("text=I'm Giovanni!").click();
-  await page.locator('img[alt="Georgie"]').click(); await page.locator("text=Let's GO!").click();
+  const seen = async where => { if (only === 'before') await uncovered(page, where); };
+  await page.locator('img[alt="Giovanni"]').click(); await seen('trainer 1'); await page.locator('img[alt="Giovanni"]').click(); await page.locator("text=I'm Giovanni!").click();
+  await page.locator('img[alt="Georgie"]').click(); await seen('trainer 2'); await page.locator('img[alt="Georgie"]').click(); await page.locator("text=Let's GO!").click();
   for (const n of TEAMS) { await page.locator(`img[alt="${n}"]`).last().click(); await page.locator(`button:has-text("Pick ${n}!")`).click(); }
+  await seen('picking');
+  await page.evaluate(() => { for (const e of document.querySelectorAll('#root *')) if (e.scrollHeight > e.clientHeight) e.scrollTop = 90; });
+  await seen('picking, scrolled');
   await page.locator('text=Pick where to battle').click();
   await page.locator('text=Stadium').first().click();
+  await seen('the places');
   // Every move there is, on one long list of the game's own buttons, each with the longest small print.
   if (only === 'names') await page.evaluate(() => {
     const { movesOf } = BattleRules;
@@ -71,6 +80,36 @@ async function open({ width, height, insets, no3d, only, sharp }, keep) {
   await page.locator('text=BATTLE!').click();
   await page.locator('text=Battle Start!').waitFor();
   return page;
+}
+// The corner buttons cover no picture, button or words, and pressing long or
+// tapping twice on any words or picture selects nothing.
+async function uncovered(page, where) {
+  await page.waitForTimeout(350);   // things grow a little as they are chosen
+  await page.screenshot({ path: `dev/shots/screen-before-${page.viewportSize().width}-${where.replace(/\W+/g, '-')}.png` });
+  const { covered, spots } = await page.evaluate(() => {
+    const corners = [...document.querySelectorAll('.corner-button')].map(b => b.getBoundingClientRect()), covered = [], spots = [];
+    for (const e of document.querySelectorAll('#root *')) {
+      const words = [...e.childNodes].filter(n => n.nodeType === 3 && n.textContent.trim()).map(n => n.textContent.trim()).join(' ');
+      if (e.closest('.corner-button, style') || !(words || e.matches('img, button'))) continue;
+      const ink = document.createRange(); ink.selectNodeContents(e);
+      const r = (words ? ink : e).getBoundingClientRect();   // the words themselves, not the empty line they sit on
+      // What has scrolled out of its list is not on the screen.
+      let { left, top, right, bottom } = r;
+      for (let p = e.parentElement; p; p = p.parentElement) if (getComputedStyle(p).overflowY !== 'visible') { const c = p.getBoundingClientRect(); left = Math.max(left, c.left); top = Math.max(top, c.top); right = Math.min(right, c.right); bottom = Math.min(bottom, c.bottom); }
+      if (right - left < 4 || bottom - top < 4) continue;
+      if (corners.some(c => Math.min(c.right, right) - Math.max(c.left, left) > 1 && Math.min(c.bottom, bottom) - Math.max(c.top, top) > 1)) covered.push(words || e.alt || e.innerText);
+      if (words && !e.closest('button') && spots.length < 4) spots.push([(left + right) / 2, (top + bottom) / 2]);
+    }
+    return { covered, spots };
+  });
+  must(!covered.length, `${where}: the corner buttons cover ${covered.join(', ')}`);
+  must(spots.length, `${where}: found no words to press`);
+  for (const [x, y] of spots) {
+    await page.mouse.dblclick(x, y);
+    await page.mouse.move(x - 60, y - 5); await page.mouse.down(); await page.mouse.move(x + 60, y + 40, { steps: 3 }); await page.mouse.up();
+    const got = await page.evaluate(() => { document.execCommand('selectAll'); const s = getSelection().toString().trim(); getSelection().removeAllRanges(); return s; });
+    must(!got, `${where}: words can be selected ("${got.slice(0, 40)}...")`);
+  }
 }
 const canMove = page => page.waitForFunction(() => document.querySelector('[data-moves] button:not([disabled])'), null, { timeout: 45000 }).catch(() => { throw new Error('neither player has moves on their side to tap'); });
 
@@ -134,6 +173,7 @@ const results = await Promise.all(Object.keys(SIZES).filter(n => process.argv.le
   let page;
   try {
     await open(size, p => { page = p; });
+    if (size.only === 'before') { must(!page.errors.length, page.errors.join('; ')); console.log(`PASS ${name}: the corner buttons cover nothing, and nothing can be selected`); return true; }
     await canMove(page);
     // Both Pokemon are out, and the opening camera move has come to rest.
     if (!size.no3d) {
