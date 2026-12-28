@@ -12,6 +12,8 @@ const { COLOURS, PRINTS, pieces } = window.Wardrobe;
 const LETTERS = { t: 'top_tee', l: 'top_long', j: 'top_jacket', d: 'top_dungarees', p: 'bottom_trousers', s: 'bottom_shorts', k: 'bottom_skirt' };
 const ARM = /^(shoulder|elbow)[LR](Half)?$/;
 const MOST_BONES = 32;
+// Bright light washes the skin photos out nearly white. This takes them down to lightly tanned.
+const TAN = '#ead0be';
 
 // Prints are worked out from where a point of cloth lies on the body: `cloth` is
 // inches of the way round and up the trunk or leg, or round and down the sleeve,
@@ -174,6 +176,7 @@ function prepare(model) {
     const [kind, name] = mesh.material.name.split(' ');
     if (kind === 'cloth' || kind === 'under') mesh.material = clothMaterial(mesh.material, model);
     if (kind === 'trim') mesh.material = trimmed(mesh.material);
+    if (kind === 'skin') mesh.material.color.set(TAN);
     return { mesh, kind, name };
   });
   return true;

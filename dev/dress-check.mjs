@@ -138,6 +138,12 @@ const checks = {
     for (const [side, want, not] of [[0, ['hat_crown', 'back_cape', 'top_tee', 'bottom_skirt'], ['hat_unicorn', 'back_tail']], [1, ['hat_bow', 'back_balloons', 'top_dungarees'], ['hat_crown', 'bottom_trousers', 'bottom_skirt']]]) {
       must(want.every(p => seen[side].includes(p)) && !not.some(p => seen[side].includes(p)), `player ${side + 1} fights in ${seen[side]}`);
     }
+    const bare = await page.evaluate(() => [1, 2].flatMap(side => {
+      const out = [];
+      window.battle.trainers[side].root.traverse(o => { if (o.isMesh && o.material.name.split(' ')[0] === 'skin') out.push(o.material.color.getHexString()); });
+      return out;
+    }));
+    must(bare.length > 4 && bare.every(c => c === bare[0] && c !== 'ffffff'), `skin not tanned in battle: ${bare}`);
     await page.waitForTimeout(1500);
     await page.screenshot({ path: 'dev/shots/dress-battle.png' });
     return 'worn on the cards, kept after closing the game, and worn in the battle';
